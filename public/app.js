@@ -48,6 +48,22 @@ const selectedIngredientSummary = document.querySelector("#selectedIngredientSum
 const categoryRecipes = document.querySelector("#categoryRecipes");
 const applyCategoryButton = document.querySelector("#applyCategoryButton");
 const requestCategoryButton = document.querySelector("#requestCategoryButton");
+const drillPath = document.querySelector("#drillPath");
+const mediumLevel = document.querySelector("#mediumLevel");
+const itemLevel = document.querySelector("#itemLevel");
+const previewLevel = document.querySelector("#previewLevel");
+const inputStep = document.querySelector("#step-input");
+const resultsStep = document.querySelector("#step-results");
+const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+// 대분류 타일에 붙는 아이콘. 카탈로그에 없는 id는 기본 아이콘을 쓴다.
+const MAJOR_ICONS = {
+  staple: "🍚",
+  frozen: "🥟",
+  retort: "🥫",
+  banchan: "🌶️",
+  fresh: "🥕",
+  "quick-protein": "🥚"
+};
 const API_BASE_URL = String(window.NAENGTEOL_API_BASE_URL || "").replace(/\/+$/, "");
 const DEDUPED_GET_PATHS = new Set(["/health", "/api/admin/overview"]);
 const pendingGetRequests = new Map();
@@ -170,12 +186,23 @@ function bindEvents() {
     }
   });
 
+  drillPath.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-drill]");
+    if (button) {
+      resetExplorerTo(button.dataset.drill);
+    }
+  });
+
   applyCategoryButton.addEventListener("click", () => {
-    applySelectedCategoryToForm();
+    if (applySelectedCategoryToForm()) {
+      scrollToStep(inputStep);
+    }
   });
 
   requestCategoryButton.addEventListener("click", async () => {
-    applySelectedCategoryToForm({ showStatus: false });
+    if (!applySelectedCategoryToForm({ showStatus: false })) {
+      return;
+    }
     await requestRecommendation();
   });
 
@@ -434,6 +461,8 @@ async function requestRecommendation() {
     });
 
     renderRecommendation(data);
+    // 톱다운 흐름: 결과가 나오면 다음 단계(3. 메뉴 보기)로 내려간다.
+    scrollToStep(resultsStep, { force: true });
     if (state.authenticated) {
       await refreshHistory();
     }
@@ -770,16 +799,51 @@ function renderHistory() {
   }
 }
 
-function renderCategoryExplorer() {
+// 톱다운 탐색: 대분류 → 중분류 → 재료 → 요리 순서로 한 단계씩 아래에 열린다.
+// changedLevel은 방금 새로 열린 단계로, 그 단계부터 아래만 등장 애니메이션을 다시 재생한다.
+function renderCategoryExplorer(changedLevel = "major") {
   const { major, medium, item } = getSelectedExplorer();
-  renderCategoryButtons(majorCategories, CATEGORY_DATA, "major", major.id);
-  renderCategoryButtons(mediumCategories, major.children, "medium", medium.id);
-  renderSmallCategories(medium.items, item.id);
-  renderSelectedIngredient(major, medium, item);
-  renderCategoryRecipePreview(item);
+  const order = ["major", "medium", "item", "preview"];
+  const changedIndex = order.indexOf(changedLevel);
+  const animateFrom = changedIndex === -1 ? Infinity : changedIndex;
+
+  renderCategoryButtons(majorCategories, CATEGORY_DATA, "major", major?.id, animateFrom <= 0);
+
+  mediumLevel.hidden = !major;
+  if (major) {
+    renderCategoryButtons(mediumCategories, major.children, "medium", medium?.id, animateFrom <= 1);
+  }
+
+  itemLevel.hidden = !medium;
+  if (medium) {
+    renderSmallCategories(medium.items, item?.id, animateFrom <= 2);
+  }
+
+  previewLevel.hidden = !item;
+  if (item) {
+    renderSelectedIngredient(major, medium, item);
+    renderCategoryRecipePreview(item);
+    if (animateFrom <= 3) replayAnimation(previewLevel, "level-enter");
+  }
+
+  renderDrillPath(major, medium, item);
 }
 
-function renderCategoryButtons(container, items, type, selectedId) {
+function renderDrillPath(major, medium, item) {
+  const crumbs = [`<button type="button" class="drill-crumb" data-drill="root" ${major ? "" : 'aria-current="step"'}>전체</button>`];
+  if (major) {
+    crumbs.push(`<button type="button" class="drill-crumb" data-drill="major" ${medium ? "" : 'aria-current="step"'}>${escapeHtml(major.label)}</button>`);
+  }
+  if (medium) {
+    crumbs.push(`<button type="button" class="drill-crumb" data-drill="medium" ${item ? "" : 'aria-current="step"'}>${escapeHtml(medium.label)}</button>`);
+  }
+  if (item) {
+    crumbs.push(`<span class="drill-crumb is-leaf" aria-current="step">${escapeHtml(item.name)}</span>`);
+  }
+  drillPath.innerHTML = crumbs.join('<span class="drill-sep" aria-hidden="true">›</span>');
+}
+
+function renderCategoryButtons(container, items, type, selectedId, animate) {
   container.innerHTML = "";
 
   for (const entry of items) {
@@ -787,15 +851,19 @@ function renderCategoryButtons(container, items, type, selectedId) {
     button.type = "button";
     button.className = `category-button ${entry.id === selectedId ? "active" : ""}`;
     button.dataset[`${type}Id`] = entry.id;
+    button.setAttribute("aria-pressed", String(entry.id === selectedId));
+    const icon = type === "major" ? `<span class="category-icon" aria-hidden="true">${MAJOR_ICONS[entry.id] || "🧊"}</span>` : "";
     button.innerHTML = `
+      ${icon}
       <strong>${escapeHtml(entry.label)}</strong>
       <span>${escapeHtml(entry.description)}</span>
     `;
     container.append(button);
   }
+  if (animate) replayAnimation(container, "stagger");
 }
 
-function renderSmallCategories(items, selectedId) {
+function renderSmallCategories(items, selectedId, animate) {
   smallCategories.innerHTML = "";
 
   for (const entry of items) {
@@ -803,8 +871,44 @@ function renderSmallCategories(items, selectedId) {
     button.type = "button";
     button.className = `category-chip ${entry.id === selectedId ? "active" : ""}`;
     button.dataset.itemId = entry.id;
+    button.setAttribute("aria-pressed", String(entry.id === selectedId));
     button.textContent = entry.name;
     smallCategories.append(button);
+  }
+  if (animate) replayAnimation(smallCategories, "stagger");
+}
+
+// 같은 요소에서 CSS 등장 애니메이션을 다시 재생한다.
+function replayAnimation(element, className) {
+  element.classList.remove(className);
+  void element.offsetWidth;
+  element.classList.add(className);
+}
+
+// 다음 단계가 화면 아래쪽에 가려져 있으면 그 단계가 보이도록 내려 준다.
+function scrollToStep(element, options = {}) {
+  if (!element || element.hidden) {
+    return;
+  }
+  const rect = element.getBoundingClientRect();
+  const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+  const comfortablyVisible = rect.top >= 0 && rect.top < viewportHeight * 0.55;
+  if (!options.force && comfortablyVisible) {
+    return;
+  }
+  element.scrollIntoView({ behavior: prefersReducedMotion ? "auto" : "smooth", block: "start" });
+}
+
+function resetExplorerTo(level) {
+  if (level === "root") {
+    state.explorer = { majorId: null, mediumId: null, itemId: null };
+    renderCategoryExplorer("medium");
+  } else if (level === "major") {
+    state.explorer = { ...state.explorer, mediumId: null, itemId: null };
+    renderCategoryExplorer("item");
+  } else if (level === "medium") {
+    state.explorer = { ...state.explorer, itemId: null };
+    renderCategoryExplorer("preview");
   }
 }
 
@@ -846,54 +950,74 @@ function renderCategoryRecipePreview(item) {
 
 function selectMajorCategory(majorId) {
   const major = CATEGORY_DATA.find((entry) => entry.id === majorId) || CATEGORY_DATA[0];
-  const medium = major.children[0];
-  const item = medium.items[0];
+  const changed = state.explorer.majorId !== major.id;
   state.explorer = {
     majorId: major.id,
-    mediumId: medium.id,
-    itemId: item.id
+    mediumId: changed ? null : state.explorer.mediumId,
+    itemId: changed ? null : state.explorer.itemId
   };
-  renderCategoryExplorer();
+  renderCategoryExplorer(changed ? "medium" : "none");
+  scrollToStep(mediumLevel);
 }
 
 function selectMediumCategory(mediumId) {
   const { major } = getSelectedExplorer();
+  if (!major) return;
   const medium = major.children.find((entry) => entry.id === mediumId) || major.children[0];
-  const item = medium.items[0];
+  const changed = state.explorer.mediumId !== medium.id;
   state.explorer = {
     majorId: major.id,
     mediumId: medium.id,
-    itemId: item.id
+    itemId: changed ? null : state.explorer.itemId
   };
-  renderCategoryExplorer();
+  renderCategoryExplorer(changed ? "item" : "none");
+  scrollToStep(itemLevel);
 }
 
 function selectSmallCategory(itemId) {
   const { major, medium } = getSelectedExplorer();
+  if (!major || !medium) return;
   const item = medium.items.find((entry) => entry.id === itemId) || medium.items[0];
   state.explorer = {
     majorId: major.id,
     mediumId: medium.id,
     itemId: item.id
   };
-  renderCategoryExplorer();
+  renderCategoryExplorer("preview");
   renderRecommendation(buildCategoryRecommendation(item));
+  scrollToStep(previewLevel);
 }
 
+// 고른 재료를 2단계 입력란에 "쌓는다". 이미 있는 재료는 다시 넣지 않는다.
+// 반환값: 반영할 재료가 있었는지 여부.
 function applySelectedCategoryToForm(options = {}) {
   const { item } = getSelectedExplorer();
+  if (!item) {
+    showMessage("먼저 1단계에서 재료를 골라 주세요.", true);
+    return false;
+  }
   const showStatus = options.showStatus !== false;
-  document.querySelector("#ingredientsText").value = item.name;
+  const ingredientsInput = document.querySelector("#ingredientsText");
+  const current = ingredientsInput.value.split(/[,\n]/).map((entry) => entry.trim()).filter(Boolean);
+  const alreadyListed = current.some((entry) => ingredientNamesMatch(entry, item.name));
+  ingredientsInput.value = (alreadyListed ? current : [...current, item.name]).join(", ");
   document.querySelector("#priorityNotes").value = item.priorityNote;
-  document.querySelector("#goal").value = "quick";
-  document.querySelector("#servings").value = "1";
-  document.querySelector("#maxCookTimeMinutes").value = item.recipes.some((recipe) => recipe.cookTimeMinutes <= 10)
-    ? "10"
-    : "20";
+  if (!current.length) {
+    document.querySelector("#goal").value = "quick";
+    document.querySelector("#servings").value = "1";
+    document.querySelector("#maxCookTimeMinutes").value = item.recipes.some((recipe) => recipe.cookTimeMinutes <= 10)
+      ? "10"
+      : "20";
+  }
+  replayAnimation(ingredientsInput, "field-flash");
 
   if (showStatus) {
-    showMessage(`${item.name}만 입력란에 반영했습니다. 위 조합은 아이디어이며 DB 보유 재료로 처리되지 않습니다.`, false);
+    showMessage(
+      `${item.name}${alreadyListed ? "은(는) 이미 재료 목록에 있습니다" : "을(를) 재료 목록에 추가했습니다"}. 다른 재료도 위에서 골라 계속 쌓을 수 있어요. 위 조합은 아이디어이며 DB 보유 재료로 처리되지 않습니다.`,
+      false
+    );
   }
+  return true;
 }
 
 function buildCategoryRecommendation(item) {
@@ -1177,21 +1301,20 @@ function setFormDisabled(targetForm, isDisabled) {
   });
 }
 
+// 톱다운 탐색은 아무것도 고르지 않은 상태(대분류만 보임)에서 시작한다.
 function getDefaultExplorerSelection() {
-  const major = CATEGORY_DATA[0];
-  const medium = major.children[0];
-  const item = medium.items[0];
   return {
-    majorId: major.id,
-    mediumId: medium.id,
-    itemId: item.id
+    majorId: null,
+    mediumId: null,
+    itemId: null
   };
 }
 
+// 고르지 않은 단계는 null로 돌려준다.
 function getSelectedExplorer() {
-  const major = CATEGORY_DATA.find((entry) => entry.id === state.explorer.majorId) || CATEGORY_DATA[0];
-  const medium = major.children.find((entry) => entry.id === state.explorer.mediumId) || major.children[0];
-  const item = medium.items.find((entry) => entry.id === state.explorer.itemId) || medium.items[0];
+  const major = CATEGORY_DATA.find((entry) => entry.id === state.explorer.majorId) || null;
+  const medium = major?.children.find((entry) => entry.id === state.explorer.mediumId) || null;
+  const item = medium?.items.find((entry) => entry.id === state.explorer.itemId) || null;
   return { major, medium, item };
 }
 
