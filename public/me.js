@@ -22,6 +22,11 @@ function bind() {
 async function hydrate() {
   const hash = window.location.hash.replace(/^#/, "");
   if (!state.authenticated) showForm(hash === "register" ? "register" : "login");
+  // [변경] DB를 쓰지 않는 배포면 로그인·저장 칸 대신 안내만 보여준다(요청해도 503이 나므로).
+  if (await isStorageDisabled()) {
+    showStorageDisabledNotice();
+    return;
+  }
   try {
     const session = await apiFetch("/api/auth/session");
     applySession(session);
@@ -30,6 +35,39 @@ async function hydrate() {
   } catch (error) {
     setStatus(formatError(error), true);
   }
+}
+
+async function isStorageDisabled() {
+  try {
+    const response = await fetch(apiUrl("/health"), { credentials: "include" });
+    const data = await response.json().catch(() => ({}));
+    return data.storageMode === "none";
+  } catch {
+    return false;
+  }
+}
+
+function showStorageDisabledNotice() {
+  $("#authPanel").classList.add("hidden");
+  document.querySelector('.hub-grid[aria-label="계정 데이터"]')?.classList.add("hidden");
+  const notice = document.createElement("section");
+  notice.className = "panel";
+  notice.id = "storageDisabledNotice";
+  const title = document.createElement("h2");
+  title.textContent = "로그인 없이 쓰는 버전입니다";
+  const body = document.createElement("p");
+  body.textContent = "지금 운영 중인 버전은 서버에 계정과 기록을 저장하지 않습니다. 냉장고 털기 추천, 재료 도감, 생활도구는 로그인 없이 모두 쓸 수 있고, 장바구니와 메모는 이 브라우저에 저장됩니다.";
+  const links = document.createElement("div");
+  links.className = "button-row";
+  for (const [href, label, primary] of [["./", "냉장고 털기", true], ["./tools.html", "생활도구", false]]) {
+    const link = document.createElement("a");
+    link.href = href;
+    link.className = `${primary ? "primary" : "secondary"}-button link-button`;
+    link.textContent = label;
+    links.append(link);
+  }
+  notice.append(title, body, links);
+  $("#authPanel").before(notice);
 }
 
 function showForm(kind) {

@@ -18,6 +18,9 @@ import {
 import { LocalDatabase } from "./lib/local-db.js";
 import { SupabaseDatabase } from "./lib/supabase-db.js";
 import { flattenCatalog, ingredientNamesMatch } from "./public/food-catalog.js";
+import { createChatbotHarness } from "./lib/chatbot/harness.js";
+import { buildKnowledgePack } from "./lib/chatbot/knowledge.js";
+import { matchSupportIntent } from "./lib/chatbot/intents.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,14 +54,29 @@ const LEGACY_REDIRECTS = new Map([
   ["/login.html", "/me.html#login"], ["/register.html", "/me.html#register"]
 ]);
 
-const db = SUPABASE_DB_ENABLED && SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
+// [변경] 데이터베이스 사용 방식(DATABASE_MODE)
+//   none     : DB를 쓰지 않는다. 추천·챗봇·정적 화면만 동작하고 로그인·저장 API는 503(DATABASE_DISABLED).
+//   supabase : Supabase를 쓴다(SUPABASE_URL·SUPABASE_SERVICE_ROLE_KEY 필요).
+//   local    : ./data/app.db.json(로컬 개발·테스트 전용, 배포에서는 거부).
+// 기본값: 배포(Vercel/production)는 none, 로컬은 Supabase 설정이 있으면 supabase, 없으면 local.
+// 운영 배포는 DB를 쓰지 않기로 해서, Vercel 환경변수에 예전 Supabase 값이 남아 있어도
+// DATABASE_MODE=supabase를 명시하지 않는 한 연결을 시도하지 않는다(이전에는 끊긴 DB 때문에 모든 API가 503).
+const DATABASE_MODE = resolveDatabaseMode();
+const STORAGE_DISABLED = DATABASE_MODE === "none";
+// DB 없이도 처리하는 API
+const STATELESS_API_ROUTES = new Set(["POST /api/recommend", "POST /api/support/chat"]);
+const db = DATABASE_MODE === "supabase" && SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
   ? new SupabaseDatabase({
       url: SUPABASE_URL,
       serviceRoleKey: SUPABASE_SERVICE_ROLE_KEY,
       schema: SUPABASE_SCHEMA,
       maxRows: clampInt(process.env.SUPABASE_MAX_ROWS, 100, 50_000, 5000)
     })
-  : new LocalDatabase(LOCAL_DB_PATH);
+  : DATABASE_MODE === "none"
+    ? createDisabledDatabase()
+    : new LocalDatabase(LOCAL_DB_PATH);
+// 문의 챗봇: Gemini 하네스 + 앱 지식 묶음(서버 시작 시 한 번 생성)
+const chatbot = createChatbotHarness({ knowledge: buildKnowledgePack({ publicDir: PUBLIC_DIR }) });
 const rateLimitBuckets = new Map();
 const ADMIN_OVERVIEW_CACHE_TTL_MS = clampInt(process.env.ADMIN_OVERVIEW_CACHE_TTL_SECONDS, 10, 30, 10) * 1000;
 const adminOverviewCache = new Map();
@@ -106,7 +124,8 @@ export async function handleRequest(request, response) {
       assertSafeRequestOrigin(request);
       await ensureAppReady();
 
-      const ipBlock = await resolveIpBlock(request);
+      // IP 차단 목록은 DB에 있으므로 DB를 쓰지 않는 모드에서는 확인하지 않는다(요청 제한은 계속 적용).
+      const ipBlock = STORAGE_DISABLED ? null : await resolveIpBlock(request);
       if (ipBlock) {
         const auth = await resolveSession(request);
         if (!auth || !isAdminUser(auth.user)) {
@@ -131,6 +150,13 @@ export async function handleRequest(request, response) {
       }
     }
 
+    // 챗봇은 외부 AI 비용이 드니 일반 API보다 엄격하게 제한한다(IP당 분당 20회).
+    if (url.pathname === "/api/support/chat" && request.method === "POST") {
+      if (!enforceRateLimit(request, response, "chat", 20, 60_000)) {
+        return;
+      }
+    }
+
     if (request.method === "GET" && url.pathname === "/health") {
       await ensureAppReady();
       if (db.provider === "supabase") await db.checkHealth();
@@ -145,9 +171,35 @@ export async function handleRequest(request, response) {
         supabaseDatabaseConfigured: db.provider === "supabase",
         localDbConfigured: db.provider === "local",
         databaseProvider: db.provider || "local",
-        authConfigured: true
+        // 화면이 이 값을 보고 로그인·저장 UI를 숨긴다.
+        storageMode: STORAGE_DISABLED ? "none" : "server",
+        authConfigured: !STORAGE_DISABLED,
+        chatbotProvider: chatbot.provider,
+        chatbotModel: chatbot.configured ? chatbot.model : null
       });
       return;
+    }
+
+    // DB를 쓰지 않는 모드:
+    //   - 세션 확인·게스트 시작은 "저장 안 함"으로 정상 응답한다(캐시된 예전 화면이 오류를 띄우지 않게).
+    //   - 추천·챗봇(STATELESS_API_ROUTES)만 계속 처리한다.
+    //   - 나머지 API는 세션 검사(401)보다 먼저 503 DATABASE_DISABLED로 끝내서, "로그인하세요"처럼
+    //     해도 안 되는 안내가 나가지 않게 한다.
+    if (STORAGE_DISABLED && url.pathname.startsWith("/api/")) {
+      const route = `${request.method} ${url.pathname}`;
+      if (route === "GET /api/auth/session") {
+        sendJson(response, 200, { authenticated: false, user: null, csrfToken: null, storageMode: "none" });
+        return;
+      }
+      if (route === "POST /api/guest/session") {
+        sendJson(response, 200, { guest: false, csrfToken: null, storageMode: "none" });
+        return;
+      }
+      if (!STATELESS_API_ROUTES.has(route)) {
+        const error = new Error("Database is disabled in this deployment.");
+        error.code = "DATABASE_DISABLED";
+        throw error;
+      }
     }
 
     if (request.method === "POST" && url.pathname === "/api/guest/session") {
@@ -282,6 +334,8 @@ if (isMainModule()) {
 }
 
 async function initializeApp() {
+  // DB를 쓰지 않는 모드는 준비할 것이 없다(관리자 계정도 만들지 않는다).
+  if (STORAGE_DISABLED) return;
   if (IS_DEPLOYED && db.provider !== "supabase") {
     throw new HttpError(503, "서버 데이터베이스 설정이 필요합니다. 잠시 후 다시 이용해 주세요.", {
       code: "DATABASE_CONFIGURATION_REQUIRED", retryable: false
@@ -525,14 +579,16 @@ async function handleSession(request, response) {
 }
 
 async function handleSupportChat(request, response) {
-  const payload = asObject(await readJson(request, 12_000));
+  // 대화 기록(history)을 함께 받으므로 본문 한도를 12KB → 32KB로 늘렸다.
+  // 기록 내용은 harness.js의 trimHistory가 개수·글자 수를 다시 제한한다.
+  const payload = asObject(await readJson(request, 32_000));
   const message = normalizeShortText(payload.message, 500);
 
   if (!message) {
     throw new HttpError(400, "문의 내용을 입력해주세요.");
   }
 
-  const result = await createSupportReply(message);
+  const result = await createSupportReply(message, Array.isArray(payload.history) ? payload.history : []);
   sendJson(response, 200, result);
 }
 
@@ -882,11 +938,13 @@ async function handleRecommendationHistory(request, response, url) {
 }
 
 async function handleRecommend(request, response) {
-  const owner = await requireRequestOwner(request);
+  // [변경] DB를 쓰지 않는 모드에서는 게스트 세션·저장 재료·추천 기록 없이 입력 재료만으로 추천한다.
+  // 저장하는 것이 없어 CSRF 토큰도 필요 없다(출처 검사 assertSafeRequestOrigin은 그대로 적용).
+  const owner = STORAGE_DISABLED ? { userId: null, guestSessionId: null } : await requireRequestOwner(request);
   const payload = asObject(await readJson(request));
   const ingredients = normalizeIngredients(payload.ingredients, payload.ingredientsText);
   const preferences = normalizePreferences(payload.preferences);
-  const pantryItems = await db.listPantryItems(owner);
+  const pantryItems = STORAGE_DISABLED ? [] : await db.listPantryItems(owner);
   const ingredientCheck = buildIngredientCheck({ inputIngredients: ingredients, pantryItems });
   const recommendationIngredients = ingredientCheck.recommendationIngredients;
   if (recommendationIngredients.length === 0) throw new HttpError(400, "재료를 한 가지 이상 입력해 주세요.");
@@ -895,7 +953,7 @@ async function handleRecommend(request, response) {
   let recommendation = null;
   let warning = null;
   try {
-    recommendation = await createAiRecommendation({ ingredients: recommendationIngredients, preferences, anonymousId: owner.userId ? `user-${owner.userId}` : `guest-${owner.guestSessionId}`, ingredientCheck });
+    recommendation = await createAiRecommendation({ ingredients: recommendationIngredients, preferences, anonymousId: owner.userId ? `user-${owner.userId}` : owner.guestSessionId ? `guest-${owner.guestSessionId}` : "anonymous", ingredientCheck });
     if (recommendation && isCompleteRecommendation(recommendation)) source = "groq";
     else if (recommendation) {
       warning = "AI 추천 형식이 완전하지 않아 검토된 기본 레시피를 사용했습니다.";
@@ -909,7 +967,8 @@ async function handleRecommend(request, response) {
   const recommendationId = randomUUID();
   const normalizedBase = normalizeRecommendation(recommendation, recommendationIngredients, ingredientCheck, preferences, source);
   const normalized = { ...normalizedBase, recipes: normalizedBase.recipes.map((recipe) => ({ ...recipe, id: randomUUID() })), ingredientCheck };
-  const exposure = await db.recordRecommendationExposure({ userId: owner.userId, guestSessionId: owner.guestSessionId, recommendationId, inputIngredients: recommendationIngredients, preferences, snapshot: normalized, recommendation: normalized, source, createdAt: new Date().toISOString() });
+  // DB를 쓰지 않는 모드는 추천 기록을 남기지 않는다(logging.stored=false).
+  const exposure = STORAGE_DISABLED ? null : await db.recordRecommendationExposure({ userId: owner.userId, guestSessionId: owner.guestSessionId, recommendationId, inputIngredients: recommendationIngredients, preferences, snapshot: normalized, recommendation: normalized, source, createdAt: new Date().toISOString() });
   sendJson(response, 200, { recommendationId, ...normalized, meta: { source, warning, ingredientCheck, logging: { stored: Boolean(exposure) } } });
 }
 
@@ -1538,6 +1597,11 @@ function securityHeaders() {
 }
 
 function handleError(response, error, context) {
+  if (error.code === "DATABASE_DISABLED") {
+    error = new HttpError(503, "지금 운영 중인 버전은 로그인·저장 기능을 쓰지 않습니다. 냉장고 털기 추천과 생활도구는 그대로 쓸 수 있습니다.", {
+      code: "DATABASE_DISABLED", retryable: false
+    });
+  }
   if (error.code === "DATABASE_UNAVAILABLE") {
     error = new HttpError(503, "서버 데이터베이스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.", {
       code: error.code, retryable: error.retryable, upstreamStatus: error.upstreamStatus
@@ -1765,94 +1829,18 @@ function publicUser(user) {
   };
 }
 
-async function createSupportReply(message) {
-  const text = message.toLowerCase();
-  // [수정] 안내 문구를 지금 화면 구조에 맞게 고쳤다.
-  // 예전 답변은 login.html·register.html·"메모장 화면"·"서버 쪽 로컬 DB"처럼
-  // 2026-07 개편 전의 화면과 저장 방식을 안내하고 있었다.
-  // 순서도 중요하다: 앞에서부터 처음 맞는 키워드로 답하므로, 겹치는 키워드
-  // (예: "메모 저장"의 "저장", "놀곳 추천"의 "추천", "자취 서류"의 "자취")가 있는 구체적인 주제를 앞에 둔다.
-  const intents = [
-    {
-      id: "login",
-      keywords: ["로그인", "회원", "가입", "비밀번호", "계정", "로그아웃"],
-      answer:
-        "로그인과 회원가입은 위쪽 메뉴의 '내 정보'에서 할 수 있습니다. 비밀번호는 10자 이상이고 영문과 숫자를 모두 넣어야 합니다. 로그인 전에 저장한 재료와 선택한 메뉴는 가입·로그인할 때 계정으로 자동으로 옮겨집니다.",
-      suggestions: ["게스트 데이터는 어떻게 돼?", "재료 저장은 어떻게 해?"]
-    },
-    {
-      id: "privacy",
-      keywords: ["개인정보", "보안", "세션", "데이터", "게스트"],
-      answer:
-        "계정, 저장한 재료, 선택한 메뉴 기록은 서버 데이터베이스에 저장되고 비밀번호는 해시로만 보관합니다. 로그인 전 데이터는 게스트 세션에 저장했다가 로그인하면 계정으로 합칩니다. 장바구니와 메모는 서버로 보내지 않고 이 브라우저에만 저장됩니다.",
-      suggestions: ["메모는 어디에 저장돼?", "로그인은 어떻게 해?"]
-    },
-    {
-      id: "notes",
-      keywords: ["메모", "노트", "할일", "할 일"],
-      answer:
-        "생활도구 > 메모 탭에서 메모를 쓰고, 눌러서 수정하고, 고정하거나 검색할 수 있습니다. 메모는 이 브라우저에만 저장되니 다른 기기와는 공유되지 않습니다.",
-      suggestions: ["장바구니 사용법 알려줘", "자취 필수품 알려줘"]
-    },
-    {
-      id: "pantry",
-      keywords: ["재료 저장", "저장", "재료 db", "재료db", "유통기한", "소비기한"],
-      answer:
-        "냉장고 털기 화면의 재료 저장 칸에 재료명, 수량, 소비기한을 넣으면 됩니다. 저장한 재료는 '재료 입력에 반영' 버튼으로 바로 추천에 쓸 수 있고, 로그인하면 다른 기기에서도 볼 수 있습니다.",
-      suggestions: ["냉장고 재료 털기는 어떻게 해?", "재료 도감은 뭐야?"]
-    },
-    {
-      id: "ingredients",
-      keywords: ["도감", "보관", "보관법"],
-      answer:
-        "위쪽 메뉴의 '재료 도감'에서 재료별 보관법, 안전 기준, 그 재료로 만들 수 있는 메뉴를 볼 수 있습니다. 재료 이름이나 메뉴 이름으로 검색할 수 있습니다.",
-      suggestions: ["냉장고 재료 털기는 어떻게 해?"]
-    },
-    {
-      id: "places",
-      keywords: ["놀곳", "놀 곳", "가볼", "랜드마크", "유적지", "여행", "관광", "데이트", "야경", "산책"],
-      answer:
-        "생활도구 > 놀곳추천 탭에서 시·도와 생활권·시군구를 고르면 가까운 랜드마크, 역사 유적지, 산책 명소를 볼 수 있습니다. 장소 이름이나 '바다', '야경' 같은 단어로 전국 검색도 됩니다.",
-      suggestions: ["자취 꿀팁 알려줘", "자취 필수품 알려줘"]
-    },
-    {
-      id: "tips",
-      keywords: ["꿀팁", "서류", "전입신고", "확정일자", "계약", "관리비", "이사", "날씨", "옷"],
-      answer:
-        "생활도구 > 꿀팁 탭에서 전입신고, 확정일자, 계약 전 점검, 관리비, 이사 당일 체크, 날씨별 옷차림 같은 자취 정보를 검색하고 분야별로 볼 수 있습니다.",
-      suggestions: ["자취 필수품 알려줘", "놀곳 추천해줘"]
-    },
-    {
-      id: "admin",
-      keywords: ["관리자", "admin", "권한", "차단", "ip", "정지"],
-      answer:
-        "관리자 계정은 냉장고 털기 화면의 관리자 영역에서 사용자 목록, 계정 상태, 권한, 의심 IP 차단을 관리합니다. 일반 계정에서는 관리자 화면과 API가 열리지 않습니다.",
-      suggestions: ["로그인은 어떻게 해?"]
-    },
-    {
-      id: "fridge-clear",
-      keywords: ["추천", "메뉴", "요리", "재료", "냉장고", "레시피", "털기", "절약"],
-      answer:
-        "냉장고 털기 화면에 가진 재료를 쉼표나 줄바꿈으로 입력하면 만들 수 있는 메뉴 3가지와 부족한 재료, 예상 절약 금액을 보여줍니다. 마음에 드는 메뉴에서 '이 요리 할래요'를 누르면 기록과 절약 금액이 쌓입니다.",
-      suggestions: ["재료 저장은 어떻게 해?", "재료 도감은 뭐야?"]
-    },
-    {
-      id: "shopping",
-      keywords: [
-        "장바구니", "쇼핑", "필수품", "자취", "구매", "쿠팡", "네이버", "11번가", "g마켓",
-        "shopping", "cart", "basket", "living", "apartment", "checklist", "essential", "essentials"
-      ],
-      answer:
-        "생활도구 > 장바구니 탭에서 자취 필수품 체크리스트(100가지)를 고르거나 필요한 물건을 직접 추가할 수 있습니다. 각 물건마다 쇼핑몰 검색 링크가 있고, '메모로 정리'를 누르면 살 물건 목록이 메모로 저장됩니다.",
-      suggestions: ["메모는 어디에 저장돼?", "자취 꿀팁 알려줘"]
-    }
-
-  ];
+// 문의 챗봇 답변 순서
+//   1) Gemini 하네스(lib/chatbot/harness.js) — GEMINI_API_KEY가 있을 때. 앱 전체 지식 + 대화 기록으로 짧게 답한다.
+//   2) 키워드 안내(lib/chatbot/intents.js) — 키가 없거나 Gemini 호출이 실패했을 때
+//   3) 웹 검색 요약(DuckDuckGo) → 4) 기본 안내 + 검색 링크
+async function createSupportReply(message, history = []) {
+  const aiReply = await chatbot.reply({ message, history });
+  if (aiReply) return aiReply;
 
   // [버그 수정] 예전에는 웹 검색(DuckDuckGo)을 먼저 하고 결과가 있으면 그걸 답했다.
   // 그래서 "로그인 어떻게 해?"처럼 앱 사용법을 물어도 엉뚱한 웹 요약이 먼저 나왔다.
   // 앱 안내 키워드가 맞으면 그걸 먼저 답하고, 맞는 게 없을 때만 웹 검색한다.
-  const matched = intents.find((intent) => intent.keywords.some((keyword) => text.includes(keyword)));
+  const matched = matchSupportIntent(message, { storageDisabled: STORAGE_DISABLED });
   if (matched) {
     return {
       intent: matched.id,
@@ -2275,6 +2263,29 @@ function clampInt(value, min, max, fallback) {
     return fallback;
   }
   return Math.min(max, Math.max(min, number));
+}
+
+function resolveDatabaseMode() {
+  const requested = String(process.env.DATABASE_MODE || "").trim().toLowerCase();
+  if (["none", "local", "supabase"].includes(requested)) return requested;
+  if (IS_DEPLOYED) return "none";
+  return SUPABASE_DB_ENABLED && SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY ? "supabase" : "local";
+}
+
+// DB를 쓰지 않는 모드의 자리표시 객체. 어떤 DB 메서드를 불러도 DATABASE_DISABLED 오류를 던져서
+// 실수로 DB가 필요한 코드가 실행돼도 조용히 잘못 동작하지 않고 503으로 끝나게 한다.
+function createDisabledDatabase() {
+  return new Proxy({ provider: "none" }, {
+    get(target, property) {
+      if (property in target) return target[property];
+      if (property === "then") return undefined; // await db 같은 코드가 Promise로 오해하지 않게
+      return async () => {
+        const error = new Error("Database is disabled in this deployment.");
+        error.code = "DATABASE_DISABLED";
+        throw error;
+      };
+    }
+  });
 }
 
 function parseBooleanFlag(value, fallback) {

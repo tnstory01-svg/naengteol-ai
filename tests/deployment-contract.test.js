@@ -53,7 +53,52 @@ async function withDeployment(env, run) {
   }
 }
 
-for (const env of [{}, { NODE_ENV: "development", VERCEL: "1" }, { VERCEL: "", SUPABASE_DB_ENABLED: "true" }]) {
+// 배포 기본값은 DB를 쓰지 않는 모드(DATABASE_MODE=none): 추천·챗봇은 동작하고 저장 API만 503(DATABASE_DISABLED).
+// Vercel에 예전 Supabase 값이 남아 있어도 DATABASE_MODE=supabase를 명시하지 않으면 연결하지 않는다.
+for (const env of [{}, { NODE_ENV: "development", VERCEL: "1" }, { SUPABASE_DB_ENABLED: "true", SUPABASE_URL: "http://127.0.0.1:1", SUPABASE_SERVICE_ROLE_KEY: "stale-key" }]) {
+  test(`deployed runtime without a database serves recommendations and chat: ${JSON.stringify(env)}`, async () => {
+    await withDeployment(env, async ({ origin, directory }) => {
+      const health = await fetch(`${origin}/health`);
+      const healthBody = await health.json();
+      assert.equal(health.status, 200);
+      assert.equal(healthBody.storageMode, "none");
+      assert.equal(healthBody.databaseProvider, "none");
+      assert.equal(healthBody.authConfigured, false);
+
+      const session = await fetch(`${origin}/api/auth/session`);
+      assert.equal(session.status, 200);
+      assert.equal((await session.json()).authenticated, false);
+
+      const recommend = await fetch(`${origin}/api/recommend`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ingredientsText: "계란, 김치, 밥", preferences: { goal: "save_money", servings: 1, maxCookTimeMinutes: 20 } })
+      });
+      const recommendation = await recommend.json();
+      assert.equal(recommend.status, 200);
+      assert.equal(recommendation.recipes.length, 3);
+      assert.equal(recommendation.meta.logging.stored, false);
+
+      const chat = await fetch(`${origin}/api/support/chat`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: "로그인 어떻게 해?" })
+      });
+      const chatBody = await chat.json();
+      assert.equal(chat.status, 200);
+      assert.match(chatBody.answer, /로그인·회원가입이 꺼져/);
+
+      for (const [method, route] of [["GET", "/api/pantry"], ["POST", "/api/pantry"], ["POST", "/api/auth/login"], ["POST", "/api/menu-selections"]]) {
+        const response = await fetch(`${origin}${route}`, { method, headers: { "content-type": "application/json" }, body: method === "POST" ? "{}" : undefined });
+        const body = await response.json();
+        assert.equal(response.status, 503, route);
+        assert.equal(body.details.code, "DATABASE_DISABLED", route);
+        assert.equal(body.details.retryable, false, route);
+      }
+      assert.equal((await fetch(`${origin}/health`, { headers: { origin: "https://untrusted.example" } })).status, 403);
+      assert.deepEqual(await readdir(directory), []);
+    });
+  });
+}
+
+for (const env of [{ DATABASE_MODE: "local" }, { NODE_ENV: "development", VERCEL: "1", DATABASE_MODE: "local" }, { VERCEL: "", DATABASE_MODE: "supabase" }]) {
   test(`deployed runtime rejects local DB without crashing: ${JSON.stringify(env)}`, async () => {
     await withDeployment(env, async ({ origin, directory }) => {
       assert.equal((await fetch(`${origin}/`)).status, 200);
@@ -91,7 +136,7 @@ test("Supabase outage yields safe diagnostics and recovers without local fallbac
   database.listen(0, "127.0.0.1");
   await once(database, "listening");
   try {
-    await withDeployment({ SUPABASE_DB_ENABLED: "true", SUPABASE_URL: `http://127.0.0.1:${database.address().port}`, SUPABASE_SERVICE_ROLE_KEY: upstreamSecret }, async ({ origin, directory, logs }) => {
+    await withDeployment({ DATABASE_MODE: "supabase", SUPABASE_DB_ENABLED: "true", SUPABASE_URL: `http://127.0.0.1:${database.address().port}`, SUPABASE_SERVICE_ROLE_KEY: upstreamSecret }, async ({ origin, directory, logs }) => {
       const failed = await fetch(`${origin}/health`);
       const body = await failed.json();
       assert.equal(failed.status, 503);
@@ -160,7 +205,7 @@ test("invalid administrator settings identify only the field requiring correctio
     [{ ADMIN_EMAIL: "not-an-email", ADMIN_PASSWORD: "PrivatePassword!234" }, "ADMIN_EMAIL"],
     [{ ADMIN_EMAIL: "admin@example.com", ADMIN_PASSWORD: "short" }, "ADMIN_PASSWORD"]
   ]) {
-    await withDeployment({ SUPABASE_DB_ENABLED: "true", SUPABASE_URL: "http://127.0.0.1:1", SUPABASE_SERVICE_ROLE_KEY: "test-only", ...env }, async ({ origin, logs }) => {
+    await withDeployment({ DATABASE_MODE: "supabase", SUPABASE_DB_ENABLED: "true", SUPABASE_URL: "http://127.0.0.1:1", SUPABASE_SERVICE_ROLE_KEY: "test-only", ...env }, async ({ origin, logs }) => {
       const response = await fetch(`${origin}/health`);
       const body = await response.json();
       assert.equal(response.status, 503);

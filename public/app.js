@@ -59,6 +59,8 @@ const state = {
   user: null,
   csrfToken: null,
   guestCsrfToken: null,
+  // 서버가 DB를 쓰지 않는 모드(/health의 storageMode="none")면 true. 로그인·저장 UI를 숨긴다.
+  storageDisabled: false,
   latestRecommendationId: null,
   pantry: [],
   history: [],
@@ -70,9 +72,15 @@ const state = {
 
 bindEvents();
 renderCategoryExplorer();
-await hydrateGuestSession();
+// [변경] 서버 상태(/health)를 먼저 확인한다. DB를 쓰지 않는 배포에서는 게스트 세션·로그인 확인을
+// 건너뛰고 로그인·재료 저장·기록 칸을 숨긴다. 추천은 그대로 쓸 수 있다.
 await hydrateHealth();
-await hydrateSession();
+if (state.storageDisabled) {
+  applyStorageDisabledUi();
+} else {
+  await hydrateGuestSession();
+  await hydrateSession();
+}
 
 function bindEvents() {
   logoutButton.addEventListener("click", async () => {
@@ -210,9 +218,16 @@ async function hydrateHealth() {
       return;
     }
 
+    state.storageDisabled = data.storageMode === "none";
     const aiReady = Boolean(data.groqConfigured || data.aiConfigured);
     aiStatus.textContent = aiReady ? "Groq 연결 준비" : "Fallback 데모 모드";
     aiStatus.className = `status-pill ${aiReady ? "ready" : "fallback"}`;
+
+    if (state.storageDisabled) {
+      dbStatus.textContent = "저장 없이 사용";
+      dbStatus.className = "status-pill ready";
+      return;
+    }
 
     const dbReady = data.localDbConfigured || data.supabaseDatabaseConfigured;
     dbStatus.textContent = data.supabaseDatabaseConfigured
@@ -226,6 +241,12 @@ async function hydrateHealth() {
     aiStatus.className = "status-pill fallback";
     dbStatus.textContent = "서버 연결 불가";
     dbStatus.className = "status-pill fallback";
+  }
+}
+
+function applyStorageDisabledUi() {
+  for (const selector of [".auth-panel", ".pantry-panel", ".history-panel", "#adminPanel"]) {
+    document.querySelector(selector)?.classList.add("hidden");
   }
 }
 
@@ -1054,6 +1075,14 @@ async function selectRecipe(recommendationId, recipe, article) {
   if (!recommendationId || !recipe.id) { showMessage("선택 가능한 추천 정보가 없습니다. 다시 추천받아 주세요.", true); return; }
   const button = article.querySelector(".choose-recipe");
   const status = article.querySelector(".selection-status");
+  // DB를 쓰지 않는 모드: 서버에 저장할 곳이 없으므로 화면에만 선택 완료를 표시한다.
+  if (state.storageDisabled) {
+    button.disabled = true;
+    button.textContent = "선택 완료";
+    status.classList.remove("error");
+    status.textContent = `${recipe.name} 선택 · 예상 절약 ${formatKrw(recipe.estimatedSavings)}`;
+    return;
+  }
   button.disabled = true;
   status.classList.remove("error");
   status.textContent = "선택을 저장하는 중입니다.";

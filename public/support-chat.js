@@ -92,7 +92,14 @@ export function initSupportWidget() {
   });
 }
 
+// 대화창마다 주고받은 대화를 기억해 다음 질문과 함께 보낸다(AI가 앞 대화를 이어서 이해하도록).
+// 서버(lib/chatbot/harness.js)가 최근 20개·8,000자까지만 쓰므로 여기서도 20개만 보관한다.
+// 서버에 저장하지 않고 페이지를 새로 열면 사라진다.
+const HISTORY_LIMIT = 20;
+const conversations = new WeakMap();
+
 async function sendChatMessage(messages, text) {
+  const history = conversations.get(messages) || [];
   appendChatMessage(messages, "user", text);
   const pending = appendChatMessage(messages, "bot", "답변을 찾고 있습니다…");
 
@@ -104,13 +111,15 @@ async function sendChatMessage(messages, text) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ message: text })
+      body: JSON.stringify({ message: text, history })
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "문의 응답을 만들 수 없습니다.");
     pending.querySelector("p").textContent = data.answer;
     renderSuggestions(pending, data.suggestions || [], messages);
     renderChatLinks(pending, data.links || []);
+    // 성공한 질문·답만 기록한다(실패한 요청은 다음 질문의 맥락에 넣지 않음).
+    conversations.set(messages, [...history, { role: "user", text }, { role: "model", text: data.answer }].slice(-HISTORY_LIMIT));
   } catch (error) {
     pending.querySelector("p").textContent = `${error.message} 잠시 후 다시 시도해 주세요.`;
   }
