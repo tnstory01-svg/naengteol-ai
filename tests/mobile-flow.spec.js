@@ -88,17 +88,26 @@ for (const viewport of [{ width: 360, height: 800 }, { width: 390, height: 844 }
     await page.locator("#shoppingName").fill("달걀");
     await page.locator("#shoppingForm button[type=submit]").click();
     await expect(page.locator("#shoppingList")).toContainText("달걀");
+    // 생활도구가 탭 구조가 되어 메모는 메모 탭에서 입력한다.
+    await page.locator("[data-tool-tab=notes]").click();
     await page.locator("#noteTitle").fill("이번 주 장보기");
     await page.locator("#noteBody").fill("김치와 두부");
     await page.locator("#noteForm button[type=submit]").click();
     await page.reload();
-    await expect(page.locator("#shoppingList")).toContainText("달걀");
     await expect(page.locator("#noteList")).toContainText("이번 주 장보기");
-    const layout = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, content: document.documentElement.scrollWidth }));
-    expect(layout.content).toBeLessThanOrEqual(layout.viewport);
+    await page.locator("[data-tool-tab=shopping]").click();
+    await expect(page.locator("#shoppingList")).toContainText("달걀");
+    for (const tab of ["shopping", "notes", "places", "tips", "chatbot"]) {
+      await page.locator(`[data-tool-tab=${tab}]`).click();
+      await expect(page.locator(`#${tab}`)).toBeVisible();
+      const layout = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, content: document.documentElement.scrollWidth }));
+      expect(layout.content, `${tab} 탭 가로 넘침`).toBeLessThanOrEqual(layout.viewport);
+    }
+    await page.locator("[data-tool-tab=shopping]").click();
     await page.locator("#shoppingList button", { hasText: "삭제" }).click();
-    await page.locator("#noteList button", { hasText: "삭제" }).click();
     await expect(page.locator("#shoppingEmpty")).toBeVisible();
+    await page.locator("[data-tool-tab=notes]").click();
+    await page.locator("#noteList button", { hasText: "삭제" }).click();
     await expect(page.locator("#noteEmpty")).toBeVisible();
   });
 }

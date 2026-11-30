@@ -1805,3 +1805,31 @@ button, .primary-button, .secondary-button, .link-button, input, select { min-he
 .tool-list label { display: flex; align-items: center; gap: .75rem; min-width: 0; }
 .tool-list input[type="checkbox"] { width: 44px; height: 44px; }
 .tool-done { text-decoration: line-through; opacity: .65; }
+
+/* ── 생활도구 탭 (복구된 놀곳추천·꿀팁·문의 포함) ── */
+.tool-tabs { display: flex; gap: .5rem; overflow-x: auto; margin: 1rem 0; padding-bottom: .25rem; scrollbar-width: thin; }
+.tool-tab { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); text-decoration: none; font-weight: 600; }
+.tool-tab.active { border-color: var(--green); background: var(--green); color: #fff; }
+.tool-tab:focus-visible { outline: 3px solid rgba(33, 110, 78, .35); outline-offset: 2px; }
+.tool-tab-panel { display: grid; gap: 1rem; }
+.tool-tab-panel:focus { outline: none; }
+.tool-tab-intro h2 { margin: 0; }
+.tool-tab-intro p { margin: .25rem 0 0; }
+.tool-tab-panel .section-heading h3 { margin: 1rem 0 .5rem; }
+.tool-tab-panel .tool-layout,
+.tool-tab-panel .places-layout,
+.tool-tab-panel .tips-layout { margin: 0; padding: 0; }
+
+/* 목록 행: 이름 + 쇼핑몰 링크 + 버튼이 좁은 화면에서도 넘치지 않게 줄바꿈 */
+.tool-list li.tool-list-item { flex-wrap: wrap; align-items: flex-start; }
+.tool-list-item > label { flex: 1 1 12rem; }
+.tool-list-item .shop-link-row { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: .4rem; }
+.tool-row-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.note-row .note-select { flex: 1 1 12rem; display: grid; gap: .2rem; min-width: 0; padding: .5rem; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.note-row .note-select:hover,
+.note-row .note-select:focus-visible { background: var(--surface-strong); }
+
+/* 챗봇 추천 질문: 이제 눌러서 바로 물어볼 수 있는 버튼 */
+.chat-suggestions button { min-height: 32px; padding: 4px 10px; border: 1px solid rgba(65, 105, 168, 0.25); border-radius: 999px; background: rgba(65, 105, 168, 0.08); color: var(--blue); cursor: pointer; font: inherit; }
+.chat-suggestions button:hover { background: rgba(65, 105, 168, 0.16); }
+body[data-active-tool="chatbot"] .support-widget { display: none; }

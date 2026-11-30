@@ -10,6 +10,7 @@
   <header class="site-header">
     <nav class="app-nav" aria-label="주요 탐색">
       <a class="nav-link" href="./">냉장고 털기</a>
+      <a class="nav-link" href="./ingredients.html">재료 도감</a>
       <a class="nav-link" href="./tools.html">생활도구</a>
       <a class="nav-link active" href="./me.html" aria-current="page">내 정보</a>
     </nav>
@@ -40,7 +41,10 @@
         <label for="registerDisplayName">이름</label>
         <input id="registerDisplayName" name="displayName" type="text" autocomplete="name" required>
         <label for="registerPassword">비밀번호</label>
-        <input id="registerPassword" name="password" type="password" autocomplete="new-password" minlength="8" required>
+        <!-- [버그 수정] 서버 규칙(lib/auth의 MIN_PASSWORD_LENGTH)은 10자 이상 + 영문·숫자 포함인데
+             minlength가 8로 되어 있어 안내와 실제 규칙이 달랐다. 서버 규칙에 맞추고 안내 문구를 추가한다. -->
+        <input id="registerPassword" name="password" type="password" autocomplete="new-password" minlength="10" required aria-describedby="registerPasswordHint">
+        <p id="registerPasswordHint" class="muted-copy">10자 이상, 영문과 숫자를 모두 넣어 주세요.</p>
         <button class="primary-button" type="submit">회원가입</button>
       </form>
       <div id="sessionSummary" class="hidden">
@@ -71,5 +75,6 @@
   </main>
   <script src="./runtime-config.js"></script>
   <script type="module" src="./me.js"></script>
+  <script type="module" src="./support-widget.js"></script>
 </body>
 </html>

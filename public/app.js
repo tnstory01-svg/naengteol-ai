@@ -731,12 +731,18 @@ function renderHistory() {
   }
 
   for (const entry of state.history) {
+    // [버그 수정] /api/recommendations는 예전 추천 로그(recipeNames, bestSavings)가 아니라
+    // 메뉴 선택 기록(menu selection)을 돌려준다. 예전 필드를 그대로 읽으면
+    // entry.recipeNames가 undefined라서 `.join`에서 TypeError가 나고, 로그인 사용자의
+    // 메인 화면 렌더링(renderAll)이 중간에 멈췄다.
+    // 선택 기록의 메뉴 이름은 snapshot(로컬 DB) 또는 recipeSnapshot(Supabase)에,
+    // 절약 금액은 realizedSavings에 있다. 예전 형식 데이터도 함께 처리한다.
     const row = document.createElement("div");
     row.className = "data-row history-row";
     row.innerHTML = `
       <div>
-        <strong>${escapeHtml(entry.recipeNames.join(", ") || "털어낸 메뉴")}</strong>
-        <span>${escapeHtml(formatDateTime(entry.createdAt))} · ${formatKrw(entry.bestSavings)} 절약</span>
+        <strong>${escapeHtml(getHistoryTitle(entry))}</strong>
+        <span>${escapeHtml(formatDateTime(entry.createdAt))} · ${formatKrw(getHistorySavings(entry))} 절약</span>
       </div>
     `;
     historyList.append(row);
@@ -1193,6 +1199,19 @@ function difficultyLabel(value) {
 
 function formatKrw(value) {
   return `${Number(value || 0).toLocaleString("ko-KR")}원`;
+}
+
+// 기록 한 건의 메뉴 이름. 새 형식(선택 기록 snapshot)을 먼저 보고, 예전 형식(recipeNames)도 지원한다.
+function getHistoryTitle(entry) {
+  const snapshot = entry.recipeSnapshot || entry.snapshot || {};
+  if (snapshot.title || snapshot.name) return snapshot.title || snapshot.name;
+  if (Array.isArray(entry.recipeNames) && entry.recipeNames.length) return entry.recipeNames.join(", ");
+  return entry.recipeName || "털어낸 메뉴";
+}
+
+// 기록 한 건의 절약 금액. 새 형식은 realizedSavings, 예전 형식은 bestSavings/estimatedSavings.
+function getHistorySavings(entry) {
+  return entry.realizedSavings ?? entry.bestSavings ?? entry.estimatedSavings ?? 0;
 }
 
 function formatDate(value) {

@@ -158,6 +158,16 @@ function renderHistory(result) {
   });
 }
 
+// 게스트 데이터 병합 단계(서버 내부 키) → 화면에 보여줄 이름
+const MERGE_STEP_LABELS = {
+  pantryItems: "저장한 재료",
+  pantry_items: "저장한 재료",
+  userShortcuts: "바로가기",
+  user_shortcuts: "바로가기",
+  menuSelections: "선택한 메뉴 기록",
+  menu_selections: "선택한 메뉴 기록"
+};
+
 function renderMerge(merge) {
   state.lastMerge = merge;
   const container = $("#mergeSummary"); const list = $("#mergeSteps");
@@ -168,7 +178,10 @@ function renderMerge(merge) {
     const item = document.createElement("li");
     const status = String(step.status || "failed").toLowerCase();
     const label = status === "completed" || status === "succeeded" ? "완료" : status === "partial" ? "부분 완료" : "실패";
-    const name = step.name || step.type || step.entity || step.category || "데이터";
+    // [UX 수정] 서버가 보내는 단계 이름은 내부 키(pantryItems 등)라서 그대로 보여주면
+    // 사용자가 무슨 뜻인지 알 수 없었다. 알려진 키는 한글 이름으로 바꾸고, 모르는 키만 그대로 둔다.
+    const rawName = step.name || step.type || step.entity || step.category || "데이터";
+    const name = MERGE_STEP_LABELS[rawName] || rawName;
     item.textContent = `${name}: ${label}${step.message || step.errorCode ? ` — ${step.message || step.errorCode}` : ""}`;
     list.append(item);
   });

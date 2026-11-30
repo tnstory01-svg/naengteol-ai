@@ -103,8 +103,10 @@ test("main category, pantry, and detail navigation remain connected", async ({ p
   await page.goto("/");
   await expect(page.locator("#categoryTitle")).toBeVisible();
   await expect(page.locator("#pantryTitle")).toBeVisible();
-  await expect(page.locator('a[href="./ingredients.html"]')).toBeVisible();
-  await page.locator('a[href="./ingredients.html"]').first().click();
+  // 상단 메뉴에도 재료 도감 링크가 생겼으므로(모든 화면 메뉴 통일) 본문 링크와 메뉴 링크를 각각 확인한다.
+  await expect(page.locator('.app-nav a[href="./ingredients.html"]')).toBeVisible();
+  await expect(page.locator('main a[href="./ingredients.html"]')).toBeVisible();
+  await page.locator('main a[href="./ingredients.html"]').click();
   await expect(page).toHaveURL(/\/ingredients\.html$/);
   await page.locator('.ingredient-catalog-card a[href*="ingredient.html?id="]').first().click();
   await expect(page).toHaveURL(/\/ingredient\.html\?id=/);

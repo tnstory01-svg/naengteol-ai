@@ -1,11 +1,537 @@
 <!doctype html>
 <html lang="ko">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>생활도구 | 냉털</title><link rel="stylesheet" href="./styles.css"></head>
-<body><header class="site-header"><nav class="app-nav" aria-label="주요 탐색"><a class="nav-link" href="./">냉장고 털기</a><a class="nav-link active" href="./tools.html" aria-current="page">생활도구</a><a class="nav-link" href="./me.html">내 정보</a></nav></header>
-<main class="app-shell hub-shell"><h1>생활도구</h1><p class="lead-copy">장보기와 생활 메모는 이 브라우저에만 안전하게 저장됩니다.</p><p id="toolsStatus" role="status" aria-live="polite"></p>
-<nav class="tool-jump" aria-label="생활도구 바로가기"><a class="primary-button link-button" href="#shopping">장바구니</a><a class="secondary-button link-button" href="#notes">메모</a></nav>
-<section class="hub-grid tools-grid">
-<article id="shopping" class="panel"><h2>장바구니</h2><form id="shoppingForm" class="hub-form"><label for="shoppingName">필요한 물건</label><input id="shoppingName" name="name" maxlength="80" required placeholder="예: 달걀"><button class="primary-button" type="submit">추가</button></form><p id="shoppingEmpty" class="muted-copy">아직 담은 물건이 없습니다.</p><ul id="shoppingList" class="tool-list"></ul></article>
-<article id="notes" class="panel"><h2>생활 메모</h2><form id="noteForm" class="hub-form"><label for="noteTitle">제목</label><input id="noteTitle" name="title" maxlength="80" required><label for="noteBody">내용</label><textarea id="noteBody" name="body" rows="5" maxlength="2000"></textarea><button class="primary-button" type="submit">메모 저장</button></form><p id="noteEmpty" class="muted-copy">아직 저장한 메모가 없습니다.</p><ul id="noteList" class="tool-list"></ul></article>
-<article id="resources" class="panel"><h2>지역·생활 정보</h2><p>기존 놀곳추천, 생활 꿀팁, 문의 기능은 새 구조에 맞춰 정리 중입니다. 장보기와 메모는 위에서 바로 사용할 수 있습니다.</p></article>
-</section></main><script type="module" src="./tools.js"></script></body></html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>생활도구 | 냉털</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="app-nav" aria-label="주요 탐색">
+      <a class="nav-link" href="./">냉장고 털기</a>
+      <a class="nav-link" href="./ingredients.html">재료 도감</a>
+      <a class="nav-link active" href="./tools.html" aria-current="page">생활도구</a>
+      <a class="nav-link" href="./me.html">내 정보</a>
+    </nav>
+  </header>
+  <!-- [복구] 2026-07-11(fe62b86) 개편 때 장바구니·메모만 남고 놀곳추천·꿀팁·문의 챗봇이 빠졌다.
+       서버는 /places.html 등을 이 페이지의 #places 등으로 보내지만 해당 칸이 없어 기능이 사라진 상태였다.
+       다섯 기능을 탭으로 다시 넣는다. 탭 전환은 tools.js(initTabs)가 주소의 # 값으로 처리한다. -->
+  <main class="app-shell hub-shell">
+    <h1>생활도구</h1>
+    <p class="lead-copy">장보기, 메모, 놀곳, 자취 꿀팁, 문의를 한곳에서. 장바구니와 메모는 이 브라우저에만 저장됩니다.</p>
+    <p id="toolsStatus" role="status" aria-live="polite"></p>
+
+    <nav class="tool-tabs" role="tablist" aria-label="생활도구 기능">
+      <a id="tab-shopping" class="tool-tab" href="#shopping" role="tab" aria-controls="shopping" data-tool-tab="shopping">장바구니</a>
+      <a id="tab-notes" class="tool-tab" href="#notes" role="tab" aria-controls="notes" data-tool-tab="notes">메모</a>
+      <a id="tab-places" class="tool-tab" href="#places" role="tab" aria-controls="places" data-tool-tab="places">놀곳추천</a>
+      <a id="tab-tips" class="tool-tab" href="#tips" role="tab" aria-controls="tips" data-tool-tab="tips">꿀팁</a>
+      <a id="tab-chatbot" class="tool-tab" href="#chatbot" role="tab" aria-controls="chatbot" data-tool-tab="chatbot">문의</a>
+    </nav>
+
+    <section id="shopping" class="tool-tab-panel" role="tabpanel" aria-labelledby="tab-shopping" tabindex="-1">
+      <div class="tool-tab-intro">
+        <h2>장바구니</h2>
+        <p class="muted-copy">처음 자취할 때 빠뜨리기 쉬운 필수품을 체크하고 쇼핑몰 검색 링크로 바로 비교합니다.</p>
+      </div>
+      <div class="tool-layout shopping-layout">
+        <section class="panel tool-panel" aria-labelledby="shoppingTitle">
+          <div class="section-heading">
+            <h3 id="shoppingTitle">필요한 물건 추가</h3>
+          </div>
+          <form id="shoppingForm" class="hub-form">
+            <label for="shoppingName">필요한 물건</label>
+            <input id="shoppingName" name="name" maxlength="80" required placeholder="예: 달걀, 전자레인지용 용기">
+            <button class="primary-button" type="submit">추가</button>
+          </form>
+          <p id="shoppingEmpty" class="muted-copy">아직 담은 물건이 없습니다.</p>
+          <ul id="shoppingList" class="tool-list"></ul>
+
+          <div class="section-heading">
+            <h3 id="checklistTitle">자취 필수품 체크리스트</h3>
+          </div>
+          <div id="shoppingCategories" class="shopping-categories"></div>
+        </section>
+
+        <aside class="panel tool-side-panel" aria-labelledby="basketTitle">
+          <div class="section-heading">
+            <h3 id="basketTitle">내 장바구니</h3>
+          </div>
+          <div class="metric-block compact-metric">
+            <span class="metric-label">살 물건</span>
+            <strong id="basketCount">0개</strong>
+          </div>
+          <div id="basketList" class="data-list"></div>
+          <div class="button-row compact-row">
+            <button type="button" id="addBasketNoteButton" class="primary-button">메모로 정리</button>
+            <button type="button" id="clearBasketButton" class="secondary-button">체크 전체 해제</button>
+          </div>
+          <p class="muted-copy">링크는 각 쇼핑몰의 검색 결과로 이동합니다. 가격과 배송 조건은 구매 전에 직접 확인하세요.</p>
+        </aside>
+      </div>
+    </section>
+
+    <section id="notes" class="tool-tab-panel" role="tabpanel" aria-labelledby="tab-notes" tabindex="-1">
+      <div class="tool-tab-intro">
+        <h2>메모</h2>
+        <p class="muted-copy">장보기 계획, 냉장고 정리, 자취 생활 할 일을 빠르게 기록합니다.</p>
+      </div>
+      <div class="tool-layout">
+        <section class="panel tool-panel" aria-labelledby="noteFormTitle">
+          <div class="section-heading">
+            <h3 id="noteFormTitle">새 메모</h3>
+          </div>
+          <form id="noteForm" class="hub-form note-form">
+            <label for="noteTitle">제목</label>
+            <input id="noteTitle" name="title" maxlength="80" required placeholder="예: 이번 주 장보기">
+            <label for="noteBody">내용</label>
+            <textarea id="noteBody" name="body" rows="8" maxlength="4000" placeholder="필요한 재료, 해야 할 일, 가격 비교 메모를 적어 두세요."></textarea>
+            <div class="button-row">
+              <button class="primary-button" type="submit">메모 저장</button>
+              <button type="button" id="newNoteButton" class="secondary-button" hidden>수정 취소</button>
+            </div>
+          </form>
+        </section>
+
+        <aside class="panel tool-side-panel" aria-labelledby="noteListTitle">
+          <div class="section-heading">
+            <h3 id="noteListTitle">저장된 메모</h3>
+          </div>
+          <label for="noteSearch">검색</label>
+          <input id="noteSearch" type="search" placeholder="제목이나 내용 검색">
+          <p id="noteEmpty" class="muted-copy">아직 저장한 메모가 없습니다.</p>
+          <ul id="noteList" class="tool-list note-list"></ul>
+        </aside>
+      </div>
+    </section>
+
+    <section id="places" class="tool-tab-panel" role="tabpanel" aria-labelledby="tab-places" tabindex="-1">
+      <div class="tool-tab-intro">
+        <h2>놀곳추천</h2>
+        <p class="muted-copy">사는 지역을 고르면 가까운 랜드마크, 역사 유적지, 산책 명소를 바로 확인합니다.</p>
+      </div>
+      <div class="places-layout">
+      <section class="panel places-picker-panel" aria-labelledby="placePickerTitle">
+        <div class="section-heading">
+          <p class="eyebrow">Top Down</p>
+          <h2 id="placePickerTitle">사는 지역 선택</h2>
+        </div>
+
+        <label>
+          전국 검색
+          <input id="placeSearch" type="search" autocomplete="off" placeholder="예: 경복궁, 바다, 야경, 서원, 시장" />
+        </label>
+
+        <div class="place-selector-shell">
+          <div class="place-selector-column">
+            <span class="column-label">행정 구분</span>
+            <div id="placeTypeList" class="category-button-list"></div>
+          </div>
+          <div class="place-selector-column">
+            <span class="column-label">시·도</span>
+            <div id="placeRegionList" class="category-button-list"></div>
+          </div>
+          <div class="place-selector-column">
+            <span class="column-label">생활권·시군구</span>
+            <div id="placeAreaList" class="category-button-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="places-results-section" aria-labelledby="placeResultsTitle">
+        <div class="section-heading">
+          <p class="eyebrow">Results</p>
+          <h2 id="placeResultsTitle">가볼 만한 곳</h2>
+        </div>
+
+        <div id="placeSummary" class="selected-summary"></div>
+
+        <div class="place-filter-row" aria-label="place filters">
+          <button type="button" class="secondary-button place-filter active" data-place-filter="all">전체</button>
+          <button type="button" class="secondary-button place-filter" data-place-filter="역사">역사</button>
+          <button type="button" class="secondary-button place-filter" data-place-filter="랜드마크">랜드마크</button>
+          <button type="button" class="secondary-button place-filter" data-place-filter="자연">자연</button>
+          <button type="button" class="secondary-button place-filter" data-place-filter="거리·시장">거리·시장</button>
+          <button type="button" class="secondary-button place-filter" data-place-filter="문화">문화</button>
+        </div>
+
+        <div class="metric-block compact-metric">
+          <span class="metric-label">표시 중</span>
+          <strong id="placeCount">0곳</strong>
+        </div>
+
+        <div id="placeEmpty" class="message hidden">조건에 맞는 장소가 없습니다.</div>
+        <div id="placeCardGrid" class="place-card-grid"></div>
+      </section>
+    
+      </div>
+    </section>
+
+    <section id="tips" class="tool-tab-panel" role="tabpanel" aria-labelledby="tab-tips" tabindex="-1">
+      <div class="tool-tab-intro">
+        <h2>꿀팁</h2>
+        <p class="muted-copy">자취 계약, 이사, 공과금, 생활 관리에 필요한 서류와 체크포인트를 빠르게 찾습니다.</p>
+      </div>
+      <div class="tips-layout">
+      <section class="panel tips-control-panel" aria-labelledby="tipsSearchTitle">
+        <div class="section-heading">
+          <p class="eyebrow">Search</p>
+          <h2 id="tipsSearchTitle">서류와 꿀팁 찾기</h2>
+        </div>
+
+        <label>
+          검색어
+          <input id="tipSearch" type="search" autocomplete="off" placeholder="예: 전입신고, 보증금, 관리비, 곰팡이" />
+        </label>
+
+        <div class="tip-filter-row" aria-label="tip filters">
+          <button type="button" class="secondary-button tip-filter active" data-tip-filter="all">전체</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="documents">서류</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="contract">계약</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="moving">이사</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="money">비용</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="home">생활</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="weather">날씨</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="clothes">옷</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="health">건강</button>
+        </div>
+
+        <div class="metric-block compact-metric">
+          <span class="metric-label">검색 결과</span>
+          <strong id="tipCount">0개</strong>
+        </div>
+        <p class="muted-copy">서류, 의료, 비용 정보는 지역과 시점에 따라 달라질 수 있으니 최종 선택 전 공식 사이트에서 확인하세요.</p>
+      </section>
+
+      <section class="tips-results-section" aria-labelledby="tipsResultTitle">
+        <div class="section-heading">
+          <p class="eyebrow">Checklist</p>
+          <h2 id="tipsResultTitle">자취생 필수 정보</h2>
+        </div>
+
+        <div id="tipsEmpty" class="message hidden">검색 조건에 맞는 꿀팁이 없습니다.</div>
+
+        <div class="tips-grid">
+          <article
+            class="tip-card wide-tip-card"
+            data-tip-card
+            data-tip-category="weather"
+            data-tip-keywords="날씨 계절 옷 추천 기온 비 눈 바람 겉옷 자취생 외출"
+          >
+            <span class="tip-category">날씨</span>
+            <h3>날씨·계절 옷 추천</h3>
+            <p>계절, 날씨, 기온을 고르면 자취생 외출에 맞는 옷과 준비물을 바로 정리합니다.</p>
+
+            <div class="style-control-grid">
+              <label>
+                계절
+                <select id="seasonSelect" name="season">
+                  <option value="auto">현재 계절 자동</option>
+                  <option value="spring">봄</option>
+                  <option value="summer">여름</option>
+                  <option value="autumn">가을</option>
+                  <option value="winter">겨울</option>
+                </select>
+              </label>
+
+              <label>
+                날씨
+                <select id="weatherSelect" name="weather">
+                  <option value="sunny">맑음</option>
+                  <option value="cloudy">흐림</option>
+                  <option value="rain">비</option>
+                  <option value="wind">바람</option>
+                  <option value="snow">눈</option>
+                </select>
+              </label>
+
+              <label>
+                기온
+                <input id="temperatureInput" name="temperature" type="text" inputmode="numeric" pattern="-?[0-9]*" value="22" />
+              </label>
+            </div>
+
+            <div id="styleRecommendation" class="style-result" aria-live="polite"></div>
+          </article>
+
+          <article
+            class="tip-card wide-tip-card"
+            data-tip-card
+            data-tip-category="clothes"
+            data-tip-keywords="옷 저렴하게 사는 법 기본템 중고 시즌오프 이월상품 세탁 관리 자취생"
+          >
+            <span class="tip-category">옷</span>
+            <h3>자취생 옷 저렴하게 사는 법</h3>
+            <p>옷값은 한 번에 많이 줄이기보다, 필요한 수량과 관리 루틴을 잡아 매달 새는 돈을 막는 쪽이 오래 갑니다.</p>
+            <ul class="tip-list">
+              <li><strong>기본템부터 7일치만 맞추기:</strong> 상의 4개, 하의 2개, 겉옷 1개처럼 세탁 주기에 맞춰 필요한 수량을 먼저 정합니다.</li>
+              <li><strong>시즌오프·이월상품 먼저 보기:</strong> 무지 티, 셔츠, 청바지, 니트처럼 유행을 덜 타는 옷은 시즌 끝 세일이 유리합니다.</li>
+              <li><strong>중고는 상태 비용까지 계산:</strong> 목 늘어남, 보풀, 오염, 수선비, 세탁비를 더해도 새 상품보다 싼지 비교합니다.</li>
+              <li><strong>오래 입는 관리가 제일 싸다:</strong> 니트 보풀 제거, 흰옷 분리 세탁, 옷걸이 보관만 지켜도 교체 주기가 늦어집니다.</li>
+            </ul>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="health"
+            data-tip-keywords="건강 아플때 자취생 응급 119 고열 탈수 흉통 호흡곤란"
+          >
+            <span class="tip-category">건강</span>
+            <h3>아플 때 첫 판단 루틴</h3>
+            <p>혼자 살 때는 참는 시간이 길어지기 쉬우니, 증상을 기록하고 위험 신호를 먼저 걸러냅니다.</p>
+            <ul class="tip-list">
+              <li>체온, 증상 시작 시간, 먹은 약, 물·식사량을 메모해두면 병원이나 약국에서 설명이 빨라집니다.</li>
+              <li>호흡곤란, 의식 저하, 심한 흉통, 마비, 심한 탈수, 버티기 어려운 고열은 비용보다 안전을 우선해 119에 연락합니다.</li>
+              <li>응급은 아니지만 하루 이상 일상생활이 힘들면 동네 의원이나 약국 상담을 먼저 잡아 악화를 막습니다.</li>
+            </ul>
+            <div class="tip-link-row">
+              <a href="https://www.e-gen.or.kr/egen/first_aid.do?contentsno=12" target="_blank" rel="noreferrer">E-Gen 응급처치</a>
+            </div>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="health"
+            data-tip-keywords="건강 병원 약국 야간 주말 공휴일 경제적 진료 응급실 의원"
+          >
+            <span class="tip-category">건강</span>
+            <h3>돈 아끼는 진료 동선</h3>
+            <p>응급 상황이 아니라면 가까운 의원과 약국을 먼저 확인하는 편이 대기와 비용 부담을 줄이기 쉽습니다.</p>
+            <ul class="tip-list">
+              <li>야간·주말에는 E-Gen에서 문 연 병원·약국을 찾고, 방문 전 전화로 진료 가능 여부를 확인합니다.</li>
+              <li>응급실은 꼭 필요한 상황에 쓰고, 가벼운 감기·장염·피부 증상은 운영 중인 의원을 먼저 찾습니다.</li>
+              <li>비급여 검사나 치료를 권유받으면 바로 결제하기 전에 심평원 비급여 진료비 정보를 비교합니다.</li>
+            </ul>
+            <div class="tip-link-row">
+              <a href="https://www.e-gen.or.kr/egen/egenmain.do?emergencyViewYn=N&holidayViewYn=N" target="_blank" rel="noreferrer">E-Gen 병원·약국</a>
+              <a href="https://www.hira.or.kr/main.do" target="_blank" rel="noreferrer">심평원</a>
+            </div>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="health"
+            data-tip-keywords="건강 상비약 체온계 자취방 키트 감기 장염 약사 수분"
+          >
+            <span class="tip-category">건강</span>
+            <h3>자취방 아플 때 키트</h3>
+            <p>아픈 뒤에 사러 나가면 더 힘드니, 작은 박스 하나에 기본품을 모아두면 생활비와 체력을 같이 아낄 수 있습니다.</p>
+            <ul class="tip-list">
+              <li>체온계, 마스크, 손소독제, 밴드, 소독용품, 죽·이온음료처럼 바로 필요한 것만 작게 준비합니다.</li>
+              <li>상비약은 본인 질환, 알레르기, 복용 중인 약과 충돌할 수 있으니 약사에게 먼저 확인하고 최소량만 둡니다.</li>
+              <li>유통기한은 휴대폰 캘린더에 넣어두고, 버릴 약은 약국 폐의약품 수거함을 이용합니다.</li>
+            </ul>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="health"
+            data-tip-keywords="건강 의료비 영수증 진료비 약제비 본인부담상한제 환급 국민건강보험"
+          >
+            <span class="tip-category">건강</span>
+            <h3>병원비 기록과 환급 체크</h3>
+            <p>큰 병원비가 생겼을 때는 영수증과 진료비 세부내역서를 모아두는 것만으로도 나중에 확인할 길이 열립니다.</p>
+            <ul class="tip-list">
+              <li>진료비 영수증, 약제비 영수증, 진료비 세부내역서는 사진과 파일로 함께 보관합니다.</li>
+              <li>비급여 항목이 컸다면 심평원 비급여 정보와 진료비 확인 서비스를 살펴봅니다.</li>
+              <li>연간 의료비 부담이 커졌다면 국민건강보험의 본인부담상한제와 재난적의료비 지원 여부를 확인합니다.</li>
+            </ul>
+            <div class="tip-link-row">
+              <a href="https://www.nhis.or.kr/nhis/index.do" target="_blank" rel="noreferrer">국민건강보험</a>
+              <a href="https://www.hira.or.kr/main.do" target="_blank" rel="noreferrer">심평원 진료비 정보</a>
+            </div>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="documents contract"
+            data-tip-keywords="전입신고 확정일자 임대차계약서 보증금 주민센터 정부24 인터넷등기소"
+          >
+            <span class="tip-category">서류 · 계약</span>
+            <h3>전입신고와 확정일자</h3>
+            <p>새 집에 들어가면 주소 이전과 임대차계약서 보호 절차를 먼저 확인합니다.</p>
+            <ul class="tip-list">
+              <li>계약서 원본 또는 사본, 신분증, 주소 정보를 한 번에 준비합니다.</li>
+              <li>전입신고, 확정일자, 임대차 신고 대상 여부를 각각 확인합니다.</li>
+              <li>보증금이 큰 계약이면 잔금 전후 일정과 증빙을 메모장에 남깁니다.</li>
+            </ul>
+            <div class="tip-link-row">
+              <a href="https://www.gov.kr/" target="_blank" rel="noreferrer">정부24</a>
+              <a href="https://www.iros.go.kr/" target="_blank" rel="noreferrer">인터넷등기소</a>
+            </div>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="contract money"
+            data-tip-keywords="계약 전 등기부등본 보증금 월세 근저당 임대인 신분증 특약"
+          >
+            <span class="tip-category">계약 · 비용</span>
+            <h3>계약 전 확인할 항목</h3>
+            <p>월세가 싸 보여도 권리관계와 관리비 조건을 같이 봐야 실제 비용이 보입니다.</p>
+            <ul class="tip-list">
+              <li>등기부등본의 소유자, 근저당, 압류 표시를 계약 당일에도 다시 확인합니다.</li>
+              <li>관리비 포함 항목, 수도·전기·가스 별도 여부를 계약서에 구체적으로 적습니다.</li>
+              <li>하자 수리, 입주 청소, 중도 해지 조건은 구두 합의로 남기지 않습니다.</li>
+            </ul>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="moving documents"
+            data-tip-keywords="이사 주소변경 우편물 전기 가스 수도 인터넷 전입"
+          >
+            <span class="tip-category">이사 · 서류</span>
+            <h3>이사 당일 체크</h3>
+            <p>짐보다 먼저 계량기, 열쇠, 하자 사진을 정리하면 나중에 분쟁을 줄일 수 있습니다.</p>
+            <ul class="tip-list">
+              <li>전기·가스·수도 계량기 숫자와 방 상태를 사진으로 남깁니다.</li>
+              <li>도어락 비밀번호, 우편함, 공동현관, 분리수거 위치를 확인합니다.</li>
+              <li>주소 변경이 필요한 은행, 통신사, 택배 기본 주소를 한 번에 바꿉니다.</li>
+            </ul>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="money home"
+            data-tip-keywords="관리비 공과금 전기요금 가스비 수도요금 난방비 자동이체"
+          >
+            <span class="tip-category">비용 · 생활</span>
+            <h3>관리비와 공과금 정리</h3>
+            <p>고정비는 첫 달에 구조를 잡아두면 과소비를 빨리 발견할 수 있습니다.</p>
+            <ul class="tip-list">
+              <li>월세, 관리비, 전기, 가스, 수도, 인터넷 납부일을 한 표로 정리합니다.</li>
+              <li>자동이체 전 첫 고지서는 직접 확인해 명의와 사용 기간을 맞춥니다.</li>
+              <li>겨울 난방비와 여름 전기요금은 이전 달 평균과 비교합니다.</li>
+            </ul>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="home moving"
+            data-tip-keywords="하자 점검 곰팡이 누수 벌레 방충망 환기 싱크대 배수구"
+          >
+            <span class="tip-category">생활 · 이사</span>
+            <h3>입주 첫날 하자 점검</h3>
+            <p>입주 직후 사진과 메시지 기록을 남기면 수리 책임을 설명하기 쉬워집니다.</p>
+            <ul class="tip-list">
+              <li>천장·창틀·싱크대 아래 누수와 곰팡이 흔적을 확인합니다.</li>
+              <li>방충망, 콘센트, 보일러, 도어락, 환풍기 작동 여부를 테스트합니다.</li>
+              <li>발견한 하자는 날짜가 보이게 사진을 찍고 임대인에게 바로 공유합니다.</li>
+            </ul>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="home money"
+            data-tip-keywords="냉장고 식비 절약 장보기 소분 냉동 유통기한"
+          >
+            <span class="tip-category">생활 · 비용</span>
+            <h3>식비 줄이는 냉장고 루틴</h3>
+            <p>재료를 사는 것보다 끝까지 쓰는 루틴이 식비 절약에 더 크게 작동합니다.</p>
+            <ul class="tip-list">
+              <li>장 본 날 바로 1회분씩 소분하고 냉동 가능 재료를 먼저 나눕니다.</li>
+              <li>소비기한이 가까운 재료는 앱의 냉장고 재료 털기에 먼저 입력합니다.</li>
+              <li>양파, 계란, 두부, 김치처럼 조합이 넓은 기본 재료를 유지합니다.</li>
+            </ul>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="home"
+            data-tip-keywords="분리수거 음식물쓰레기 배출일 종량제 재활용 동네 규칙"
+          >
+            <span class="tip-category">생활</span>
+            <h3>쓰레기 배출 규칙</h3>
+            <p>원룸은 배출 장소가 좁아 규칙을 놓치면 바로 민원이 생길 수 있습니다.</p>
+            <ul class="tip-list">
+              <li>건물별 분리수거 장소, 음식물쓰레기 방식, 배출 요일을 사진으로 저장합니다.</li>
+              <li>택배 상자 테이프와 송장은 제거하고 부피를 줄여 버립니다.</li>
+              <li>이사 직후에는 종량제 봉투를 작은 용량부터 준비합니다.</li>
+            </ul>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="money documents"
+            data-tip-keywords="증빙 영수증 이체내역 월세 세액공제 보증금 반환"
+          >
+            <span class="tip-category">비용 · 서류</span>
+            <h3>돈 관련 증빙 보관</h3>
+            <p>월세와 보증금은 나중에 확인할 일이 생기므로 기록을 분산해서 보관합니다.</p>
+            <ul class="tip-list">
+              <li>계약금, 잔금, 월세, 관리비 이체 내역은 용도 표시가 보이게 저장합니다.</li>
+              <li>계약서, 특약, 하자 사진은 클라우드와 로컬에 함께 보관합니다.</li>
+              <li>세금·공제 가능 여부는 본인 조건에 맞춰 공식 안내에서 다시 확인합니다.</li>
+            </ul>
+            <div class="tip-link-row">
+              <a href="https://www.hometax.go.kr/" target="_blank" rel="noreferrer">홈택스</a>
+            </div>
+          </article>
+        </div>
+      </section>
+    
+      </div>
+    </section>
+
+    <section id="chatbot" class="tool-tab-panel" role="tabpanel" aria-labelledby="tab-chatbot" tabindex="-1">
+      <div class="tool-tab-intro">
+        <h2>문의 챗봇</h2>
+        <p class="muted-copy">로그인, 냉장고 재료 털기, 관리자 기능, 자취 장바구니 같은 단순 문의를 자동으로 답합니다.</p>
+      </div>
+      <div class="tool-layout">
+      <section class="panel tool-panel chat-panel" aria-labelledby="chatTitle">
+        <div class="section-heading">
+          <p class="eyebrow">Auto Reply</p>
+          <h2 id="chatTitle">무엇을 도와드릴까요?</h2>
+        </div>
+
+        <div id="chatMessages" class="chat-window" aria-live="polite"></div>
+
+        <form id="chatForm" class="chat-form">
+          <label for="chatInput">문의 내용</label>
+          <div class="chat-input-row">
+            <input id="chatInput" name="message" type="text" maxlength="500" autocomplete="off" required />
+            <button type="submit" class="primary-button">전송</button>
+          </div>
+        </form>
+      </section>
+
+      <aside class="panel tool-side-panel" aria-labelledby="quickTitle">
+        <div class="section-heading">
+          <p class="eyebrow">Quick Ask</p>
+          <h2 id="quickTitle">빠른 질문</h2>
+        </div>
+        <div class="quick-question-list">
+          <button type="button" class="secondary-button" data-chat-prompt="냉장고 재료 털기는 어떻게 해?">재료 털기</button>
+          <button type="button" class="secondary-button" data-chat-prompt="자취 필수품 알려줘">자취 필수품</button>
+          <button type="button" class="secondary-button" data-chat-prompt="서울에서 자취생이 가볼 만한 곳 알려줘">놀곳추천</button>
+          <button type="button" class="secondary-button" data-chat-prompt="전입신고랑 확정일자는 어떻게 챙겨?">자취 서류</button>
+          <button type="button" class="secondary-button" data-chat-prompt="관리자는 무엇을 할 수 있어?">관리자 기능</button>
+          <button type="button" class="secondary-button" data-chat-prompt="메모장은 어디에 저장돼?">메모 저장</button>
+        </div>
+      </aside>
+    
+      </div>
+    </section>
+  </main>
+  <script src="./runtime-config.js"></script>
+  <script type="module" src="./tools.js"></script>
+  <script type="module" src="./places.js"></script>
+  <script type="module" src="./tips.js"></script>
+</body>
+</html>
