@@ -1,25 +1,51 @@
+/*
+ * Warm Kitchen 디자인 토큰 (DESIGN.md 참고)
+ * getdesign.md의 Airbnb(둥근 카드·단일 그림자 단계)와 Starbucks(따뜻한 크림 바탕·알약 버튼·눌림 모션)
+ * 분석을 참고해, 한국어 자취생 냉장고 앱에 맞게 다시 정했다.
+ */
 :root {
   color-scheme: light;
-  --bg: #f6f7f3;
+  --bg: #f5f1e8;
   --surface: #ffffff;
-  --surface-strong: #eef4ef;
-  --ink: #1c2520;
-  --muted: #66736d;
-  --line: #dce4df;
-  --green: #216e4e;
-  --green-strong: #15563c;
-  --tomato: #c94f38;
+  --surface-soft: #faf7f1;
+  --surface-strong: #f0ebe0;
+  --ink: #222222;
+  --body: #3f3f3f;
+  --muted: #6a6a6a;
+  --line: #e6dfd2;
+  --line-strong: #cfc6b6;
+  --green: #1f7a52;
+  --green-strong: #155e3e;
+  --green-soft: #e3f1e8;
+  --tomato: #e4572e;
+  --tomato-soft: #fdebe3;
   --gold: #c58a1c;
-  --blue: #4169a8;
-  --danger: #8f2f20;
-  --shadow: 0 16px 48px rgba(28, 37, 32, 0.09);
+  --blue: #3e64a3;
+  --danger: #b3261e;
+  --shadow: 0 0 0 1px rgba(0, 0, 0, 0.02), 0 2px 6px rgba(0, 0, 0, 0.04), 0 4px 8px rgba(0, 0, 0, 0.08);
+  --shadow-float: 0 0 6px rgba(0, 0, 0, 0.12), 0 8px 14px rgba(0, 0, 0, 0.12);
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 0.2s;
+  --dur: 0.4s;
+  --tab-bar-height: 64px;
   font-family:
-    Inter,
     Pretendard,
+    "Pretendard Variable",
     -apple-system,
     BlinkMacSystemFont,
+    "Apple SD Gothic Neo",
+    "Malgun Gothic",
+    "Noto Sans KR",
     "Segoe UI",
+    system-ui,
     sans-serif;
+  letter-spacing: -0.01em;
+  -webkit-text-size-adjust: 100%;
 }
 
 * {
@@ -29,8 +55,10 @@
 body {
   margin: 0;
   min-height: 100vh;
-  background: linear-gradient(180deg, #f8f8f4 0%, var(--bg) 48%, #eef4ef 100%);
+  background: var(--bg);
   color: var(--ink);
+  word-break: keep-all;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button,
@@ -1833,3 +1861,925 @@ button, .primary-button, .secondary-button, .link-button, input, select { min-he
 .chat-suggestions button { min-height: 32px; padding: 4px 10px; border: 1px solid rgba(65, 105, 168, 0.25); border-radius: 999px; background: rgba(65, 105, 168, 0.08); color: var(--blue); cursor: pointer; font: inherit; }
 .chat-suggestions button:hover { background: rgba(65, 105, 168, 0.16); }
 body[data-active-tool="chatbot"] .support-widget { display: none; }
+
+/* ════════════════════════════════════════════════════════════════════
+ * Warm Kitchen 레이어: 공통 컴포넌트 다듬기 (모든 페이지에 적용)
+ * 위쪽의 예전 규칙보다 뒤에 있어 모양(모서리·그림자·색)만 덮어쓴다.
+ * 여백·열 배치는 예전 반응형 규칙을 그대로 따른다.
+ * ════════════════════════════════════════════════════════════════════ */
+
+h1 { letter-spacing: -0.03em; }
+h2 { letter-spacing: -0.02em; }
+
+button,
+.link-button,
+.nav-link,
+.tool-tab {
+  border-radius: var(--radius-pill);
+  font-weight: 700;
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-out);
+}
+
+button:active:not(:disabled),
+.link-button:active,
+.nav-link:active {
+  transform: scale(0.96);
+}
+
+.primary-button {
+  background: var(--green);
+  color: #fff;
+}
+
+.secondary-button {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.secondary-button:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.panel,
+.results-section,
+.ingredient-catalog-card {
+  border-color: var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+textarea,
+input,
+select {
+  border-color: var(--line-strong);
+  border-radius: 12px;
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+
+textarea:focus,
+input:focus,
+select:focus,
+button:focus-visible,
+a:focus-visible {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(31, 122, 82, 0.18);
+  outline: none;
+}
+
+.eyebrow {
+  letter-spacing: 0.02em;
+}
+
+.message,
+.selected-summary,
+.data-row,
+.recipe-card,
+.mini-recipe-card,
+.chat-window,
+.chat-message p,
+.support-widget-panel,
+.segmented-control {
+  border-radius: var(--radius-md);
+}
+
+.recipe-card {
+  transition: box-shadow var(--dur) var(--ease-out), transform var(--dur) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .recipe-card:hover,
+  .ingredient-catalog-card:hover {
+    box-shadow: var(--shadow);
+    transform: translateY(-2px);
+  }
+}
+
+.tag.money {
+  background: var(--green-soft);
+}
+
+.nav-link.active,
+.nav-link[aria-current="page"] {
+  border-color: var(--green);
+  background: var(--green);
+  color: #fff;
+}
+
+.nav-link:hover:not(.active):not([aria-current="page"]) {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.support-widget-toggle {
+  box-shadow: var(--shadow-float);
+}
+
+/* ── 화면 간 전환: 다른 화면으로 넘어가면 본문이 살짝 밀려 올라온다.
+ * 교차 문서 View Transitions API는 브라우저 자동화(Playwright)에서 이동 직후 DOM을 놓치는 문제가 있어
+ * 쓰지 않고, 각 화면이 열릴 때 본문(main)만 CSS로 등장시킨다. 탭 바는 header 안의 fixed 요소라
+ * transform을 주면 위치가 깨지므로 애니메이션 대상에서 뺀다. 홈 본문은 .reveal이 따로 맡는다. */
+body > main:not(.home-flow) {
+  animation: page-enter 0.36s var(--ease-out) both;
+}
+
+body > header:not(.home-header) > :not(.tab-bar) {
+  animation: page-fade 0.3s ease both;
+}
+
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(14px); }
+}
+
+@keyframes page-fade {
+  from { opacity: 0; }
+}
+
+.tab-bar .nav-link::before {
+  content: "";
+  display: none;
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  -webkit-mask: var(--tab-icon) center / contain no-repeat;
+  mask: var(--tab-icon) center / contain no-repeat;
+}
+
+.tab-bar [data-tab="home"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='2' width='14' height='20' rx='3'/%3E%3Cpath d='M5 10h14M9 5.5v1.5M9 13v3'/%3E%3C/svg%3E");
+}
+
+.tab-bar [data-tab="catalog"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 19.5V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2 2 2 0 0 0 2 2h14'/%3E%3Cpath d='M9 8h7M9 12h5'/%3E%3C/svg%3E");
+}
+
+.tab-bar [data-tab="tools"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='7' height='7' rx='2'/%3E%3Crect x='14' y='3' width='7' height='7' rx='2'/%3E%3Crect x='3' y='14' width='7' height='7' rx='2'/%3E%3Crect x='14' y='14' width='7' height='7' rx='2'/%3E%3C/svg%3E");
+}
+
+.tab-bar [data-tab="me"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21a8 8 0 0 1 16 0'/%3E%3C/svg%3E");
+}
+
+@media (min-width: 721px) {
+  .tab-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tab-bar .nav-link {
+    min-height: 40px;
+    padding: 0 18px;
+  }
+}
+
+@media (max-width: 720px) {
+  body:has(.tab-bar) {
+    padding-bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom) + 16px);
+  }
+
+  .tab-bar {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 60;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.92);
+    -webkit-backdrop-filter: saturate(1.6) blur(14px);
+    backdrop-filter: saturate(1.6) blur(14px);
+  }
+
+  .tab-bar .nav-link,
+  .tab-bar .nav-link.active,
+  .tab-bar .nav-link[aria-current="page"],
+  .tab-bar .nav-link:hover:not(.active):not([aria-current="page"]) {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    width: auto;
+    min-height: 52px;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: 14px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+
+  .tab-bar .nav-link.active,
+  .tab-bar .nav-link[aria-current="page"] {
+    color: var(--green);
+  }
+
+  .tab-bar .nav-link::before {
+    display: block;
+  }
+
+  .support-widget {
+    bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom) + 14px);
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════════
+ * 오픈 화면(스플래시): 냉장고 문이 열리고, 화면이 위로 걷히며 첫 화면이 올라온다.
+ * JS가 없거나 멈춰도 4초 뒤엔 저절로 사라진다(splash-failsafe).
+ * ════════════════════════════════════════════════════════════════════ */
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(120% 85% at 50% 32%, #2b8d61 0%, var(--green) 48%, var(--green-strong) 100%);
+  color: #fff;
+  cursor: pointer;
+  animation: splash-failsafe 0.3s linear 4s forwards;
+}
+
+html:not(.js) .splash,
+.splash-skip .splash {
+  display: none;
+}
+
+.splash-on body {
+  overflow: hidden;
+}
+
+.splash.is-leaving {
+  pointer-events: none;
+  border-radius: 0 0 50% 50% / 0 0 14% 14%;
+  transform: translateY(-104%);
+  transition:
+    transform 0.52s var(--ease-in-out),
+    border-radius 0.52s var(--ease-in-out);
+}
+
+.splash.is-leaving .splash-inner {
+  opacity: 0;
+  transform: translateY(-24px) scale(0.96);
+  transition: opacity 0.3s ease, transform 0.4s var(--ease-in-out);
+}
+
+.splash-inner {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.splash-fridge {
+  overflow: visible;
+  margin-bottom: 14px;
+  filter: drop-shadow(0 14px 24px rgba(0, 0, 0, 0.18));
+  animation: splash-pop 0.5s var(--ease-out) both;
+}
+
+.fridge-body {
+  fill: rgba(255, 255, 255, 0.14);
+  stroke: #fff;
+  stroke-width: 4;
+}
+
+.fridge-shelf {
+  fill: rgba(255, 255, 255, 0.35);
+}
+
+.fridge-food {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: food-pop 0.36s var(--ease-out) both;
+}
+
+.fridge-food.egg { fill: #fff8e7; animation-delay: 0.62s; }
+.fridge-food.tofu { fill: #fffdf6; animation-delay: 0.7s; }
+.fridge-food.kimchi { fill: #ff7a59; animation-delay: 0.78s; }
+.fridge-food.onion { fill: #ffd36e; animation-delay: 0.86s; }
+
+.fridge-door {
+  fill: #f8f4ea;
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: door-open 0.6s var(--ease-in-out) 0.3s both;
+}
+
+.fridge-handle {
+  fill: var(--green);
+}
+
+.splash-title {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  animation: splash-rise 0.5s var(--ease-out) 0.35s both;
+}
+
+.splash-tagline {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 1rem;
+  font-weight: 500;
+  animation: splash-rise 0.5s var(--ease-out) 0.48s both;
+}
+
+.splash-progress {
+  overflow: hidden;
+  width: 72px;
+  height: 4px;
+  margin-top: 22px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.22);
+  animation: splash-rise 0.4s var(--ease-out) 0.55s both;
+}
+
+.splash-progress span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: #fff;
+  transform: scaleX(0);
+  transform-origin: left;
+  animation: splash-load 0.9s var(--ease-in-out) 0.35s forwards;
+}
+
+@keyframes splash-failsafe {
+  to { opacity: 0; visibility: hidden; pointer-events: none; }
+}
+
+@keyframes splash-pop {
+  from { opacity: 0; transform: scale(0.82); }
+}
+
+@keyframes splash-rise {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+@keyframes splash-load {
+  to { transform: scaleX(1); }
+}
+
+@keyframes door-open {
+  0% { transform: scaleX(1) skewY(0deg); }
+  100% { transform: scaleX(0.14) skewY(-10deg); }
+}
+
+@keyframes food-pop {
+  from { opacity: 0; transform: scale(0.3); }
+}
+
+/* 스플래시가 걷힌 뒤 본문이 위에서부터 차례로 올라온다. */
+.js .reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.55s var(--ease-out),
+    transform 0.55s var(--ease-out);
+}
+
+.js .reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+.home-flow > .reveal:nth-child(1) { transition-delay: 0.08s; }
+.home-flow > .reveal:nth-child(2) { transition-delay: 0.16s; }
+
+/* ════════════════════════════════════════════════════════════════════
+ * 홈: 톱다운 흐름 (① 재료 고르기 → ② 조건 확인 → ③ 메뉴 보기 → 내 냉장고)
+ * ════════════════════════════════════════════════════════════════════ */
+.home-header {
+  display: block;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: calc(12px + env(safe-area-inset-top)) clamp(16px, 5vw, 48px) 8px;
+}
+
+.app-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 1.1rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  text-decoration: none;
+}
+
+.brand-mark {
+  fill: var(--green-soft);
+  stroke: var(--green);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.app-bar-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.hero {
+  display: grid;
+  gap: 12px;
+  padding: 28px 0 20px;
+}
+
+.hero .eyebrow {
+  margin: 0;
+}
+
+.home-header h1 {
+  margin: 0;
+  font-size: clamp(2rem, 6vw, 3rem);
+  line-height: 1.16;
+}
+
+.home-header .subtitle {
+  max-width: 560px;
+  color: var(--body);
+  line-height: 1.6;
+}
+
+.flow-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  max-width: 560px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flow-steps a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 12px 6px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: var(--shadow);
+}
+
+.flow-steps b {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--green-soft);
+  color: var(--green-strong);
+  font-size: 0.9rem;
+}
+
+.flow-steps li:first-child b {
+  background: var(--green);
+  color: #fff;
+}
+
+.home-header .status-strip {
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.home-header .status-pill {
+  min-height: 26px;
+  padding: 3px 9px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.home-header .tab-bar {
+  margin-top: 4px;
+}
+
+.home-flow {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 8px clamp(16px, 5vw, 48px) 56px;
+  gap: 20px;
+}
+
+.flow-step,
+.step-divider {
+  scroll-margin-top: 16px;
+}
+
+.step-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+  margin-bottom: 18px;
+}
+
+.step-head .eyebrow {
+  margin-bottom: 4px;
+}
+
+.step-head .muted-copy {
+  margin-top: 6px;
+}
+
+.step-head-link {
+  align-self: center;
+  font-size: 0.88rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.step-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--green);
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.step-divider {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.step-divider .eyebrow {
+  margin-bottom: 4px;
+}
+
+.step-divider-quiet {
+  padding-top: 20px;
+  border-top: 1px dashed var(--line-strong);
+}
+
+/* 1단계 탐색 */
+.drill-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 16px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.drill-crumb,
+button.drill-crumb {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+button.drill-crumb:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.drill-crumb[aria-current="step"] {
+  background: var(--surface);
+  color: var(--green-strong);
+  box-shadow: var(--shadow);
+}
+
+.drill-sep {
+  color: var(--line-strong);
+  font-weight: 700;
+}
+
+.drill-level {
+  display: grid;
+  gap: 10px;
+}
+
+.drill-level + .drill-level {
+  margin-top: 20px;
+}
+
+.drill-level .column-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--body);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.drill-level .column-label b {
+  color: var(--green);
+}
+
+.level-enter,
+.drill-level[data-level="medium"]:not([hidden]),
+.drill-level[data-level="item"]:not([hidden]) {
+  animation: level-enter 0.42s var(--ease-out) both;
+}
+
+@keyframes level-enter {
+  from { opacity: 0; transform: translateY(-10px); }
+}
+
+.stagger > * {
+  animation: tile-in 0.36s var(--ease-out) both;
+}
+
+.stagger > :nth-child(2) { animation-delay: 0.04s; }
+.stagger > :nth-child(3) { animation-delay: 0.08s; }
+.stagger > :nth-child(4) { animation-delay: 0.12s; }
+.stagger > :nth-child(5) { animation-delay: 0.16s; }
+.stagger > :nth-child(6) { animation-delay: 0.2s; }
+.stagger > :nth-child(n + 7) { animation-delay: 0.24s; }
+
+@keyframes tile-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+}
+
+.home-flow .category-button-list {
+  display: grid;
+  gap: 10px;
+}
+
+.major-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.medium-grid {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+
+.home-flow .category-button,
+.home-flow .category-chip {
+  position: relative;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.home-flow .category-button {
+  align-content: start;
+  gap: 4px;
+  min-height: 64px;
+  padding: 12px 14px;
+}
+
+.major-grid .category-button {
+  min-height: 104px;
+}
+
+.category-icon {
+  margin-bottom: 4px;
+  font-size: 1.7rem;
+  line-height: 1;
+}
+
+.home-flow .category-button strong {
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.home-flow .category-button span:not(.category-icon) {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.home-flow .category-chip-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.home-flow .category-chip {
+  min-height: 52px;
+  font-weight: 700;
+}
+
+@media (hover: hover) {
+  .home-flow .category-button:hover:not(.active),
+  .home-flow .category-chip:hover:not(.active) {
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow);
+  }
+}
+
+.home-flow .category-button.active,
+.home-flow .category-chip.active {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green-strong);
+}
+
+.home-flow .category-button.active::after,
+.home-flow .category-chip.active::after {
+  content: "✓";
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--green);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.home-flow .recipe-preview-column {
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.home-flow .selected-summary {
+  border: 0;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.home-flow .selected-summary strong {
+  font-size: 1.2rem;
+}
+
+.home-flow .mini-recipe-grid {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+/* 2단계 입력 */
+.home-flow .input-panel textarea {
+  min-height: 112px;
+}
+
+.field-flash {
+  animation: field-flash 0.9s var(--ease-out);
+}
+
+@keyframes field-flash {
+  0% { background-color: var(--green-soft); border-color: var(--green); }
+  100% { background-color: #fff; }
+}
+
+/* 3단계 결과 */
+.home-flow .report-panel #bestSavings {
+  color: var(--green-strong);
+}
+
+.home-flow .message {
+  border: 0;
+  background: var(--surface-soft);
+  color: var(--body);
+  font-weight: 600;
+}
+
+.home-flow .message.error {
+  background: var(--tomato-soft);
+  color: var(--danger);
+}
+
+.home-flow .recipe-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+}
+
+.home-flow #recipes .recipe-card {
+  animation: tile-in 0.45s var(--ease-out) both;
+}
+
+.home-flow #recipes .recipe-card:nth-child(2) { animation-delay: 0.08s; }
+.home-flow #recipes .recipe-card:nth-child(3) { animation-delay: 0.16s; }
+
+@media (min-width: 600px) {
+  .major-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1000px) {
+  .major-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+/* 넓은 화면: 요약(리포트)과 상세(메뉴)를 나란히 두고, 리포트는 스크롤을 따라 내려온다. */
+@media (min-width: 921px) {
+  .home-flow .category-panel,
+  .home-flow .input-panel,
+  .home-flow .auth-panel,
+  .home-flow .admin-panel {
+    grid-column: 1 / -1;
+  }
+
+  .home-flow .report-panel {
+    position: sticky;
+    top: 16px;
+    grid-column: span 4;
+  }
+
+  .home-flow .results-section {
+    grid-column: span 8;
+  }
+
+  .home-flow .pantry-panel {
+    grid-column: span 8;
+  }
+
+  .home-flow .history-panel {
+    grid-column: span 4;
+  }
+}
+
+@media (max-width: 520px) {
+  .home-flow .panel,
+  .home-flow .results-section {
+    padding: 18px 16px;
+  }
+
+  .step-head {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .step-head-link {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .step-badge {
+    width: 34px;
+    height: 34px;
+    font-size: 0.95rem;
+  }
+
+  .flow-steps a {
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 4px;
+    border-radius: var(--radius-md);
+    font-size: 0.78rem;
+    text-align: center;
+  }
+
+  .flow-steps b {
+    width: 28px;
+    height: 28px;
+  }
+
+  .home-flow .category-chip-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-flow .category-chip {
+    width: 100%;
+  }
+}
