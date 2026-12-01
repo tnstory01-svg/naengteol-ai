@@ -14,6 +14,7 @@
 
 import { SHOPPING_CATEGORIES, createShoppingLinks } from "./shopping-catalog.js";
 import { initChatPanel, initSupportWidget } from "./support-chat.js";
+import { escapeHtml, escapeAttr, formatDateTime, normalizeText, freshKey } from "./shared/ui-utils.js";
 
 const STORAGE = {
   shopping: "naengteol.shopping.v1", // 직접 추가한 물건(현재 버전)
@@ -109,7 +110,7 @@ function initShopping() {
       status("추가할 물건 이름을 입력해 주세요.", true);
       return;
     }
-    state.shopping.unshift({ id: key(), name, done: false });
+    state.shopping.unshift({ id: freshKey(), name, done: false });
     save(STORAGE.shopping, state.shopping);
     event.currentTarget.reset();
     renderShoppingList();
@@ -335,7 +336,7 @@ function initNotes() {
     const existing = state.notes.find((note) => note.id === state.editingNoteId);
     const now = new Date().toISOString();
     const record = {
-      id: existing?.id || key(),
+      id: existing?.id || freshKey(),
       title,
       body: normalizeBody($("#noteBody").value, 4000),
       pinned: existing?.pinned || false,
@@ -427,7 +428,7 @@ function renderNotes() {
 
 function addNote({ title, body }) {
   const now = new Date().toISOString();
-  state.notes.unshift({ id: key(), title: normalizeText(title, 80) || "제목 없는 메모", body: normalizeBody(body, 4000), pinned: false, createdAt: now, updatedAt: now });
+  state.notes.unshift({ id: freshKey(), title: normalizeText(title, 80) || "제목 없는 메모", body: normalizeBody(body, 4000), pinned: false, createdAt: now, updatedAt: now });
   save(STORAGE.notes, state.notes);
   renderNotes();
 }
@@ -523,14 +524,7 @@ function toggleSet(set, value) {
   else set.add(value);
 }
 
-function key() {
-  return crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function normalizeText(value, maxLength) {
-  return String(value || "").replace(/[\u0000-\u001f\u007f]/g, "").trim().replace(/\s+/g, " ").slice(0, maxLength);
-}
-
+// 메모 본문은 줄바꿈을 유지하면서 제어 문자와 과도한 연속 빈 줄만 정리한다.
 function normalizeBody(value, maxLength) {
   return String(value || "")
     .replace(/\r\n?/g, "\n")
@@ -539,18 +533,4 @@ function normalizeBody(value, maxLength) {
     .replace(/[ \t]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .slice(0, maxLength);
-}
-
-function formatDateTime(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString("ko-KR", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-}
-
-function escapeHtml(value) {
-  return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
-}
-
-function escapeAttr(value) {
-  return escapeHtml(value).replaceAll("`", "&#096;");
 }

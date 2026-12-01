@@ -1,7 +1,18 @@
+/**
+ * 레시피 1인분 상세 규격(RECIPE_SPECS) 모듈.
+ *
+ * - 공용(Isomorphic) 모듈: Node.js(server.js, lib/chatbot/knowledge.js)와
+ *   브라우저 페이지가 함께 import하므로 window/document 등 DOM 전역을 참조하지 않습니다.
+ * - 키 형식: `<itemId>:<0|1|2>` (재료 48종 × 레시피 3개 = 144개 항목).
+ * - `"밥"` 정규화: `normalizeAmount`가 `"밥"` 수량에 `"조리된 것 "` 접두어를 붙여
+ *   (예: `"1공기(약 200g)"` → `"조리된 것 1공기(약 200g)"`) 생쌀과 구분합니다.
+ */
+
 const i = (name, amount) => Object.freeze({ name, amount });
 export const OPTIONAL_INGREDIENT_NOTE = "선택 재료는 준비한 것만 사용하세요. 없으면 조리 순서에 나와도 생략할 수 있습니다.";
 
 function recipe({ name, required, optional = [], equipment, steps, doneness, time, sources = [] }) {
+  // "밥"은 항상 조리된 밥 기준 분량으로 표시한다.
   const normalizeAmount = (ingredientName, amount) => ingredientName === "밥" && !amount.includes("조리")
     ? `조리된 것 ${amount}`
     : amount;
@@ -13,7 +24,8 @@ function recipe({ name, required, optional = [], equipment, steps, doneness, tim
     steps: Object.freeze(steps),
     doneness,
     cookTimeMinutes: time,
-    difficulty: time <= 12 ? "easy" : time <= 20 ? "medium" : "hard",
+    // expandRecipe(public/food-catalog.js)의 난이도 기준(<=10분 easy, <=20분 medium)과 일치시킵니다.
+    difficulty: time <= 10 ? "easy" : time <= 20 ? "medium" : "hard",
     servings: 1,
     sourceRefs: Object.freeze([...new Set(["food-safety-four-steps", ...sources])]),
     adaptationNote: "냉털이 앱이 1인분 기준으로 구성한 응용 조리안이며, 시간은 준비·예열을 포함한 예상치입니다. 제품별 조리 표시는 이 안내보다 우선합니다."
@@ -26,6 +38,7 @@ const bowl = ["큰 볼", "도마", "칼", "숟가락"];
 const eggSources = ["food-safety-temperatures"];
 const riceSources = ["fsa-rice"];
 
+/* ── `<itemId>:<0|1|2>` 레시피 상세 스펙 테이블 (총 144개) ── */
 export const RECIPE_SPECS = Object.freeze({
   "instant-rice:0": recipe({
     required: [["즉석밥", "1개(약 200g)"], ["배추김치", "80g"], ["계란", "1개"], ["식용유", "1작은술"], ["참기름", "1작은술"]],
@@ -691,6 +704,7 @@ export const RECIPE_SPECS = Object.freeze({
   })
 });
 
+/** `<itemId>:<recipeIndex>` 키로 명시적 레시피 스펙을 조회한다. */
 export function getRecipeSpec(itemId, recipeIndex) {
   return RECIPE_SPECS[`${itemId}:${recipeIndex}`] || null;
 }

@@ -4,7 +4,7 @@
 // 서버의 /api/support/chat은 그대로 남아 있었으므로 화면 코드만 되살린다.
 // 여러 페이지에서 쓰므로 tools.js에서 분리했다.
 
-const API_BASE_URL = String(window.NAENGTEOL_API_BASE_URL || "").replace(/\/+$/, "");
+import { resolveApiUrl } from "./shared/api-client.js";
 
 // 생활도구 > 문의 탭의 챗봇 패널
 export function initChatPanel({ form, input, messages, promptButtons = [] }) {
@@ -107,7 +107,7 @@ async function sendChatMessage(messages, text) {
     // [수정] 예전 코드는 fetch("/api/support/chat")로 같은 주소만 호출해서,
     // 화면과 API 주소가 다른 배포(GitHub Pages + 별도 백엔드)에서는 작동하지 않았다.
     // 다른 화면(app.js, me.js)처럼 runtime-config.js의 API 주소를 쓴다.
-    const response = await fetch(`${API_BASE_URL}/api/support/chat`, {
+    const response = await fetch(resolveApiUrl(window.NAENGTEOL_API_BASE_URL, "/api/support/chat"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",

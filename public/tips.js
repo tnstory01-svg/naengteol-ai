@@ -1,3 +1,9 @@
+/**
+ * 생활도구 페이지(tools.html)의 `#tips` 탭(꿀팁)을 제어하는 스크립트.
+ * 정적 `[data-tip-card]` 카드의 카테고리·키워드 검색과 계절·날씨·기온별 옷차림 추천을 렌더링한다.
+ */
+import { escapeHtml, uniqueValues } from "./shared/ui-utils.js";
+
 const searchInput = document.querySelector("#tipSearch");
 const filterButtons = [...document.querySelectorAll("[data-tip-filter]")];
 const cards = [...document.querySelectorAll("[data-tip-card]")];
@@ -7,6 +13,8 @@ const seasonSelect = document.querySelector("#seasonSelect");
 const weatherSelect = document.querySelector("#weatherSelect");
 const temperatureInput = document.querySelector("#temperatureInput");
 const styleRecommendation = document.querySelector("#styleRecommendation");
+
+/* ───────────── 계절 · 날씨별 옷차림 기준 데이터 ───────────── */
 
 const STYLE_SEASONS = {
   spring: {
@@ -54,12 +62,14 @@ const STYLE_WEATHER = {
   }
 };
 
+/* ───────────── 필터 · 검색 이벤트 및 초기 렌더링 ───────────── */
+
 let activeFilter = "all";
 
 filterButtons.forEach((button) => {
   button.addEventListener("click", () => {
     activeFilter = button.dataset.tipFilter || "all";
-    filterButtons.forEach((item) => item.classList.toggle("active", item === button));
+    updateFilterButtons();
     renderTips();
   });
 });
@@ -73,8 +83,19 @@ if (searchInput) {
   element.addEventListener("change", renderStyleRecommendation);
 });
 
+updateFilterButtons();
 renderStyleRecommendation();
 renderTips();
+
+function updateFilterButtons() {
+  filterButtons.forEach((button) => {
+    const isActive = (button.dataset.tipFilter || "all") === activeFilter;
+    button.classList.toggle("active", isActive);
+    button.setAttribute("aria-pressed", String(isActive));
+  });
+}
+
+/* ───────────── 정적 꿀팁 카드 필터링 ───────────── */
 
 function renderTips() {
   const query = normalize(searchInput?.value || "");
@@ -104,6 +125,8 @@ function renderTips() {
 function normalize(value) {
   return String(value).trim().toLocaleLowerCase("ko-KR");
 }
+
+/* ───────────── 계절 · 기온별 옷차림 추천 ───────────── */
 
 function renderStyleRecommendation() {
   if (!styleRecommendation || !seasonSelect || !weatherSelect || !temperatureInput) {
@@ -185,17 +208,4 @@ function getTemperatureAdvice(temperature) {
     summary: "더운 날에는 땀 배출과 세탁 편의성을 기준으로 고르는 편이 실용적입니다.",
     items: ["흡습 빠른 티셔츠", "얇은 하의", "여분 양말"]
   };
-}
-
-function uniqueValues(values) {
-  return [...new Set(values.map((value) => String(value).trim()).filter(Boolean))];
-}
-
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
 }

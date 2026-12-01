@@ -1,4 +1,9 @@
+/**
+ * 생활도구 페이지(tools.html)의 `#places` 탭(놀곳추천)을 제어하는 스크립트.
+ * 행정 구분 → 시·도 → 생활권/시군구 계층 선택과 전국 키워드 검색·유형 필터링을 처리한다.
+ */
 import { PLACE_DATA } from "./places-data.js";
+import { escapeHtml } from "./shared/ui-utils.js";
 
 const placeTypeList = document.querySelector("#placeTypeList");
 const placeRegionList = document.querySelector("#placeRegionList");
@@ -19,7 +24,10 @@ const state = {
 };
 
 bindEvents();
+updateFilterButtons();
 renderAll();
+
+/* ───────────── 이벤트 바인딩 및 계층 선택 ───────────── */
 
 function bindEvents() {
   placeTypeList.addEventListener("click", (event) => {
@@ -55,9 +63,17 @@ function bindEvents() {
   filterButtons.forEach((button) => {
     button.addEventListener("click", () => {
       state.filter = button.dataset.placeFilter || "all";
-      filterButtons.forEach((item) => item.classList.toggle("active", item === button));
+      updateFilterButtons();
       renderPlaces();
     });
+  });
+}
+
+function updateFilterButtons() {
+  filterButtons.forEach((button) => {
+    const isActive = (button.dataset.placeFilter || "all") === state.filter;
+    button.classList.toggle("active", isActive);
+    button.setAttribute("aria-pressed", String(isActive));
   });
 }
 
@@ -79,6 +95,8 @@ function selectRegion(regionId) {
   placeSearch.value = "";
   renderAll();
 }
+
+/* ───────────── 지역 목록 · 장소 카드 렌더링 ───────────── */
 
 function renderAll() {
   renderTypeList();
@@ -161,6 +179,7 @@ function createSelectorButton(entry, level, isActive, count) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = `category-button ${isActive ? "active" : ""}`;
+  button.setAttribute("aria-pressed", String(isActive));
   button.dataset[`${level}Id`] = entry.id;
   button.innerHTML = `
     <strong>${escapeHtml(entry.label)}</strong>
@@ -168,6 +187,8 @@ function createSelectorButton(entry, level, isActive, count) {
   `;
   return button;
 }
+
+/* ───────────── 데이터 집계 및 검색 정규화 ───────────── */
 
 function getAllPlaces() {
   return PLACE_DATA.flatMap((type) =>
@@ -209,13 +230,4 @@ function countPlacesInRegion(regionEntry) {
 
 function normalize(value) {
   return String(value).trim().toLocaleLowerCase("ko-KR");
-}
-
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
 }

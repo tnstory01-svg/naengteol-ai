@@ -8,6 +8,8 @@ ENV PORT=3000
 
 COPY package.json ./
 COPY server.js ./
+COPY api ./api
+COPY lib ./lib
 COPY public ./public
 COPY supabase ./supabase
 COPY docs ./docs

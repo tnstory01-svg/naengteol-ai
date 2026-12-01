@@ -1,4 +1,9 @@
+/**
+ * 재료 도감 목록 페이지(ingredients.html) 스크립트.
+ * 48개 카탈로그 항목을 카드로 렌더링하고 이름·별칭·분류·요리명 기준 즉시 검색을 제공한다.
+ */
 import { flattenCatalog } from "./food-catalog.js";
+import { escapeHtml } from "./shared/ui-utils.js";
 
 const search = document.querySelector("#ingredientSearch");
 const container = document.querySelector("#ingredientCatalog");
@@ -15,6 +20,9 @@ search.addEventListener("input", () => {
   render(filtered);
 });
 
+/**
+ * 필터링된 재료 목록을 도감 그리드에 렌더링하고 개수와 빈 상태 안내를 갱신한다.
+ */
 function render(results) {
   container.innerHTML = "";
   count.textContent = `전체 ${items.length}개 중 ${results.length}개 표시`;
@@ -37,14 +45,16 @@ function render(results) {
   }
 }
 
+/**
+ * 재료명, 별칭, 대·중분류, 대표 레시피 제목을 합쳐 검색용 문자열을 만든다.
+ */
 function searchableText(item) {
   return normalize([item.name, ...item.aliases, item.major.label, item.medium.label, ...item.recipes.map((recipe) => recipe.name)].join(" "));
 }
 
+/**
+ * 띄어쓰기와 대소문자를 제거해 한국어·영문 키워드 매칭을 정규화한다.
+ */
 function normalize(value) {
   return String(value || "").toLocaleLowerCase("ko-KR").replace(/\s+/g, "");
-}
-
-function escapeHtml(value) {
-  return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
 }

@@ -1,4 +1,9 @@
+/**
+ * 재료 상세 페이지(ingredient.html) 스크립트.
+ * URL `?id=` 파라미터로 카탈로그 항목을 조회해 보관·안전 정보, 1인분 레시피 3종, 근거 출처를 렌더링한다.
+ */
 import { CATALOG_REVIEWED_AT, FOOD_CATALOG_SOURCES, OPTIONAL_INGREDIENT_NOTE, findCatalogItem } from "./food-catalog.js";
+import { escapeHtml, escapeAttr } from "./shared/ui-utils.js";
 
 const root = document.querySelector("#ingredientDetail");
 const title = document.querySelector("#ingredientPageTitle");
@@ -7,6 +12,9 @@ const item = findCatalogItem(new URLSearchParams(location.search).get("id"));
 if (!item) renderMissing();
 else renderItem(item);
 
+/**
+ * 요청한 `?id=`에 해당하는 재료가 없을 때 XSS에 안전한 고정 안내 카드를 표시한다.
+ */
 function renderMissing() {
   document.title = "재료를 찾을 수 없습니다 | 자취생의 모든것";
   title.textContent = "재료를 찾을 수 없습니다";
@@ -19,6 +27,9 @@ function renderMissing() {
     </section>`;
 }
 
+/**
+ * 선택된 재료의 요약, 보관·안전 정보, 근거 출처 및 3가지 1인분 레시피를 렌더링한다.
+ */
 function renderItem(value) {
   document.title = `${value.name} 보관법과 요리 | 자취생의 모든것`;
   title.textContent = value.name;
@@ -53,6 +64,9 @@ function renderItem(value) {
   root.querySelector("section")?.setAttribute("aria-busy", "false");
 }
 
+/**
+ * 개별 1인분 레시피 카드(필수/선택 재료, 조리도구, 조리 순서, 완료 기준, 출처)를 생성한다.
+ */
 function renderRecipe(recipe) {
   return `<article class="recipe-card ingredient-recipe-card">
     <div>
@@ -76,22 +90,20 @@ function renderRecipe(recipe) {
   </article>`;
 }
 
+/**
+ * 필수/선택 재료 목록 섹션을 HTML로 조립한다.
+ */
 function renderIngredientGroup(label, entries) {
   return `<div><strong>${label}</strong><ul class="ingredient-list">${entries.length ? entries.map((entry) => `<li>${escapeHtml(entry.name)} · ${escapeHtml(entry.amount)}</li>`).join("") : '<li class="empty-state">없음</li>'}</ul></div>`;
 }
 
+/**
+ * 식약처 등 식품안전·공공 참고 출처 ID 목록을 중복 제거해 외부 링크 목록으로 렌더링한다.
+ */
 function renderSources(refs) {
   const links = [...new Set(refs || [])].map((ref) => {
     const source = FOOD_CATALOG_SOURCES[ref];
     return source ? `<li><a href="${escapeAttr(source.url)}" target="_blank" rel="noreferrer">${escapeHtml(source.label)}</a><span>${escapeHtml(source.scope)}</span></li>` : "";
   }).filter(Boolean).join("");
   return links ? `<div class="source-block"><strong>근거와 적용 범위</strong><ul>${links}</ul></div>` : "";
-}
-
-function escapeHtml(value) {
-  return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
-}
-
-function escapeAttr(value) {
-  return escapeHtml(value).replaceAll("`", "&#096;");
 }

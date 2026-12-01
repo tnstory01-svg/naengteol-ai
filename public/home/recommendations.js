@@ -1,0 +1,250 @@
+/**
+ * 홈 화면 3단계: 절약 리포트, 우선 처리 재료 칩, 레시피 카드 렌더링 및 메뉴 선택 모듈.
+ * 메뉴 선택 시 카드별 멱등성 키(freshKey)를 재사용해 네트워크 재시도에도 중복 저장을 막는다.
+ */
+
+import { FOOD_CATALOG_SOURCES, OPTIONAL_INGREDIENT_NOTE } from "../food-catalog.js";
+import { formatApiError } from "../shared/api-client.js";
+import {
+  difficultyLabel,
+  escapeAttr,
+  escapeHtml,
+  formatKrw,
+  freshKey,
+  uniqueValues
+} from "../shared/ui-utils.js";
+
+const SOURCE_LABELS = Object.freeze({
+  groq: "Groq 털기",
+  openai: "OpenAI 털기",
+  curated: "분류 기반 털기",
+  local: "정적 데모 털기"
+});
+
+/**
+ * 추천 응답 전체(안내 문구, 절약 리포트, 우선 재료, 레시피 카드)를 화면에 반영한다.
+ */
+export function renderRecommendation(context, data) {
+  const { elements, state, showMessage } = context;
+  const source = data.meta?.source;
+  const sourceLabel = SOURCE_LABELS[source] || "데모 fallback 털기";
+  const loggingLabel = source === "curated"
+    ? "AI 털기 전 미저장"
+    : data.meta?.logging?.stored
+      ? "털기 기록 저장됨"
+      : "로그인 시 털기 기록 저장";
+  showMessage(`${sourceLabel} · ${loggingLabel} · ${data.summary}`, false);
+
+  const totals = data.totals || {};
+  elements.bestSavings.textContent = formatKrw(totals.bestSavings || 0);
+  elements.deliveryCost.textContent = formatKrw(totals.averageDeliveryCost || 12000);
+  elements.homeCost.textContent = formatKrw(totals.estimatedHomeCookingCost || 3500);
+  elements.savingsBarFill.style.width = `${Math.min(100, Math.round(((totals.bestSavings || 0) / 12000) * 100))}%`;
+
+  state.latestRecommendationId = data.recommendationId || null;
+  renderPriorityIngredients(elements.priorityIngredients, data.priorityIngredients || []);
+  renderRecipes(context, data.recipes || [], state.latestRecommendationId);
+}
+
+/**
+ * 먼저 써야 할 재료 칩 목록을 렌더링한다.
+ */
+export function renderPriorityIngredients(container, items) {
+  container.innerHTML = "";
+
+  if (!items.length) {
+    container.innerHTML = '<span class="empty-state">털기 후 표시됩니다.</span>';
+    return;
+  }
+
+  for (const item of items) {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.textContent = item;
+    container.append(chip);
+  }
+}
+
+/**
+ * 추천 레시피 목록을 카드로 생성하고 '이 요리 할래요' 선택 핸들러를 연결한다.
+ */
+export function renderRecipes(context, recipes, recommendationId) {
+  const { elements } = context;
+  elements.recipesContainer.innerHTML = "";
+
+  for (const recipe of recipes) {
+    const article = document.createElement("article");
+    article.className = "recipe-card";
+
+    const missing = recipe.missingIngredients?.length
+      ? recipe.missingIngredients.map(escapeHtml).join(", ")
+      : "추가로 확인할 필수 재료 없음";
+    const requiredIngredients = normalizeIngredientEntries(recipe.requiredIngredients);
+    const optionalIngredients = normalizeIngredientEntries(recipe.optionalIngredients);
+    const sourceLinks = renderSourceLinks(recipe.sourceRefs);
+    const costNote = recipe.costEstimateNote || "가격은 1인분 예시이며 실제 구매가·사용량·배달비에 따라 달라집니다.";
+
+    article.innerHTML = `
+      <div class="recipe-topline">
+        <div>
+          <h3>${escapeHtml(recipe.name)}</h3>
+          <div class="recipe-meta">
+            <span class="tag">약 ${recipe.cookTimeMinutes}분</span>
+            <span class="tag">${difficultyLabel(recipe.difficulty)}</span>
+            <span class="tag money">${formatKrw(recipe.estimatedSavings)} 절약</span>
+          </div>
+        </div>
+      </div>
+      <p>${escapeHtml(recipe.reason)}</p>
+      <div>
+        <strong>저장된 보유 재료</strong>
+        <ul class="ingredient-list">
+          ${(recipe.ownedIngredients || []).length ? recipe.ownedIngredients.map((item) => `<li>${escapeHtml(item)}</li>`).join("") : '<li class="empty-state">확인된 보유 재료 없음</li>'}
+        </ul>
+      </div>
+      ${(recipe.inputIngredients || []).length ? `<div><strong>직접 입력한 재료 (보유 미확인)</strong><ul class="ingredient-list">${recipe.inputIngredients.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></div>` : ""}
+      <p class="ingredient-match-note">보유 여부는 재료 이름만 대조했습니다. 저장 수량이 아래 필요량보다 충분한지는 직접 확인해 주세요.</p>
+      <div>
+        <strong>필수 재료</strong>
+        <ul class="ingredient-list">
+          ${requiredIngredients.map((item) => `<li>${escapeHtml(formatIngredientAmount(item))}</li>`).join("") || '<li class="empty-state">필수 재료 정보 없음</li>'}
+        </ul>
+      </div>
+      <div>
+        <strong>선택 재료</strong>
+        ${optionalIngredients.length ? `<p class="muted-copy">${escapeHtml(OPTIONAL_INGREDIENT_NOTE)}</p>` : ""}
+        <ul class="ingredient-list">
+          ${optionalIngredients.map((item) => `<li>${escapeHtml(formatIngredientAmount(item))}</li>`).join("") || '<li class="empty-state">선택 재료 없음</li>'}
+        </ul>
+      </div>
+      <div>
+        <strong>추가로 확인할 필수 재료</strong>
+        <p>${missing}</p>
+      </div>
+      ${recipe.equipment?.length ? `<div><strong>조리도구</strong><p>${recipe.equipment.map(escapeHtml).join(", ")}</p></div>` : ""}
+      <div>
+        <strong>조리 순서</strong>
+        <ol class="steps">
+          ${(recipe.steps || []).map((step) => `<li>${escapeHtml(step)}</li>`).join("")}
+        </ol>
+      </div>
+      ${recipe.doneness ? `<div><strong>완료 기준</strong><p>${escapeHtml(recipe.doneness)}</p></div>` : ""}
+      <div class="recipe-notes">
+        <p>${escapeHtml(costNote)}</p>
+        ${recipe.adaptationNote ? `<p>${escapeHtml(recipe.adaptationNote)}</p>` : ""}
+        ${recipe.estimateNote ? `<p>${escapeHtml(recipe.estimateNote)}</p>` : ""}
+        ${recipe.sourceScope ? `<p>${escapeHtml(recipe.sourceScope)}</p>` : ""}
+        ${sourceLinks ? `<p class="source-links">근거: ${sourceLinks}</p>` : ""}
+        ${recipe.reviewedAt ? `<p>검토일 ${escapeHtml(recipe.reviewedAt)}</p>` : ""}
+      </div>
+      <button class="primary-button choose-recipe" type="button">이 요리 할래요</button>
+      <div class="selection-status" role="status"></div>
+    `;
+    article.querySelector(".choose-recipe").addEventListener("click", () => {
+      selectRecipe(context, recommendationId, recipe, article);
+    });
+    elements.recipesContainer.append(article);
+  }
+}
+
+/**
+ * 사용자가 선택한 메뉴를 서버에 저장하고 카드 상태 및 로그인 내역을 갱신한다.
+ */
+export async function selectRecipe(context, recommendationId, recipe, article) {
+  const { state, apiFetch, showMessage, refreshHistory } = context;
+
+  if (!recommendationId || !recipe.id) {
+    showMessage("선택 가능한 추천 정보가 없습니다. 다시 추천받아 주세요.", true);
+    return;
+  }
+
+  const button = article.querySelector(".choose-recipe");
+  const status = article.querySelector(".selection-status");
+
+  // DB를 쓰지 않는 모드: 서버에 저장할 곳이 없으므로 화면에만 선택 완료를 표시한다.
+  if (state.storageDisabled) {
+    button.disabled = true;
+    button.textContent = "선택 완료";
+    status.classList.remove("error");
+    status.textContent = `${recipe.name} 선택 · 예상 절약 ${formatKrw(recipe.estimatedSavings)}`;
+    return;
+  }
+
+  button.disabled = true;
+  status.classList.remove("error");
+  status.textContent = "선택을 저장하는 중입니다.";
+
+  try {
+    // 응답만 유실된 경우 같은 카드 재시도 시 동일한 idempotencyKey를 재전송해 중복 저장을 방지한다.
+    const idempotencyKey = (article.dataset.selectionKey ||= freshKey());
+    const data = await apiFetch("/api/menu-selections", {
+      method: "POST",
+      body: JSON.stringify({ recommendationId, recipeId: recipe.id, idempotencyKey })
+    });
+    status.textContent = `${recipe.name} 선택 완료 · 예상 절약 ${formatKrw(data.recipeSnapshot?.estimatedSavings ?? recipe.estimatedSavings)}`;
+    button.textContent = "선택 완료";
+    if (!state.authenticated) {
+      showMessage("메뉴 선택은 저장되었습니다. 재료와 기록을 다른 기기와 동기화하려면 내 정보에서 로그인하세요.", false);
+    }
+  } catch (error) {
+    button.disabled = false;
+    status.textContent = formatApiError(error);
+    status.classList.add("error");
+    return;
+  }
+
+  // 선택 저장 성공 후 내역 새로고침이 실패해도 카드의 선택 완료 상태는 유지한다.
+  if (state.authenticated) {
+    try {
+      await refreshHistory?.();
+    } catch (error) {
+      showMessage(`메뉴는 저장되었지만 내역을 새로 불러오지 못했습니다. ${formatApiError(error)}`, true);
+    }
+  }
+}
+
+/**
+ * 문자열 또는 { name, amount } 형태의 재료 항목을 표준 객체 배열로 정규화한다.
+ */
+export function normalizeIngredientEntries(items) {
+  return (Array.isArray(items) ? items : [])
+    .map((item) => (typeof item === "string" ? { name: item, amount: "" } : item))
+    .filter((item) => item?.name);
+}
+
+/**
+ * 재료 이름과 분량을 '이름 · 분량' 형태로 포맷한다.
+ */
+export function formatIngredientAmount(item) {
+  if (typeof item === "string") {
+    return item;
+  }
+  return [item.name, item.amount].filter(Boolean).join(" · ");
+}
+
+/**
+ * 레시피 출처 식별자 목록을 안전한 외부 참고 링크 HTML로 변환한다.
+ */
+export function renderSourceLinks(refs) {
+  return uniqueValues(Array.isArray(refs) ? refs : [])
+    .map((ref) => {
+      const source = FOOD_CATALOG_SOURCES[ref];
+      return source
+        ? `<a href="${escapeAttr(source.url)}" target="_blank" rel="noreferrer">${escapeHtml(source.label)}</a>`
+        : "";
+    })
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * 추천 화면 렌더링 및 선택 컨트롤러를 생성한다.
+ */
+export function createRecommendationView(context) {
+  return {
+    renderRecommendation: (data) => renderRecommendation(context, data),
+    renderPriorityIngredients: (items) => renderPriorityIngredients(context.elements.priorityIngredients, items),
+    renderRecipes: (recipes, recommendationId) => renderRecipes(context, recipes, recommendationId),
+    selectRecipe: (recommendationId, recipe, article) => selectRecipe(context, recommendationId, recipe, article)
+  };
+}

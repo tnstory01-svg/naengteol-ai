@@ -1,8 +1,20 @@
+/**
+ * 식재료 도감·레시피 카탈로그(FOOD_CATALOG) 모듈.
+ *
+ * - 공용(Isomorphic) 모듈: Node.js(server.js, lib/chatbot/knowledge.js)와
+ *   브라우저 페이지가 함께 import하므로 window/document 등 DOM 전역을 참조하지 않습니다.
+ * - 카탈로그 확장: `expandRecipe`가 항목별 레시피 초안에 `recipe-specs.js`의
+ *   `<itemId>:<0|1|2>` 상세 스펙(재료·조리법·완료 기준·출처)을 병합합니다.
+ * - 별칭 매칭: `ALIASES`와 `ingredientNamesMatch`는 `"계란"`/`"달걀"`, `"밥"`/`"즉석밥"`/`"햇반"`
+ *   같은 동등 표기만 묶고, 서로 다른 식품은 합치지 않습니다.
+ */
+
 import { getRecipeSpec } from "./recipe-specs.js";
 export { OPTIONAL_INGREDIENT_NOTE } from "./recipe-specs.js";
 
 export const CATALOG_REVIEWED_AT = "2026-09-13";
 
+/* ── 보관·식품 안전·조리법 출처 메타데이터 ── */
 export const FOOD_CATALOG_SOURCES = Object.freeze({
   "food-safety-temperatures": {
     label: "FoodSafety.gov 안전한 최소 내부 온도",
@@ -91,6 +103,7 @@ export const FOOD_CATALOG_SOURCES = Object.freeze({
   }
 });
 
+/* ── 동등 식재료 별칭 그룹(서로 다른 식품은 합치지 않음) ── */
 const ALIASES = Object.freeze({
   "즉석밥": ["밥", "햇반"], "배추김치": ["김치"], "스팸/햄": ["스팸", "햄"], "봉지라면": ["라면"],
   "냉동우동": ["우동", "우동면"], "냉동돈가스": ["돈가스", "돈까스"],
@@ -98,6 +111,7 @@ const ALIASES = Object.freeze({
   "치즈": ["모짜렐라치즈", "모차렐라치즈", "슬라이스치즈"]
 });
 
+/* ── 대분류 > 중분류 > 기본 재료 48종 카탈로그 ── */
 export const FOOD_CATALOG = [
   {
     id: "staple",
@@ -495,6 +509,7 @@ export const FOOD_CATALOG = [
   }
 ];
 
+/* ── 카탈로그 항목·레시피 빌더 및 스펙 병합 ── */
 export function foodItem(id, name, ingredients, priorityNote, recipes) {
   const sourceRefs = storageSourceRefs(id, name);
   const item = {
@@ -517,6 +532,10 @@ export function dish(name, cookTimeMinutes, reason, extraIngredients = []) {
   return { name, cookTimeMinutes, reason, extraIngredients: uniqueNames(extraIngredients) };
 }
 
+/**
+ * 카탈로그 레시피 요약(`dish`)에 `<itemId>:<index>` 명시적 스펙을 병합합니다.
+ * 난이도는 `recipe-specs.js`와 동일한 `cookTimeMinutes` 구간(<=10 easy, <=20 medium)으로 계산합니다.
+ */
 function expandRecipe(item, recipe, index) {
   const spec = getRecipeSpec(item.id, index);
   if (!spec) throw new Error(`Missing explicit recipe specification: ${item.id}:${index}`);
@@ -544,10 +563,10 @@ function expandRecipe(item, recipe, index) {
   };
 }
 
-function ingredientAmount(name, required) {
+function ingredientAmount(name) {
   if (/즉석밥|컵밥/.test(name)) return "1개(약 200g)";
   if (/밥/.test(name)) return "1공기(약 200g)";
-  if (/계란|달걀/.test(name)) return required ? "1개" : "1개(선택)";
+  if (/계란|달걀/.test(name)) return "1개";
   if (/라면|우동|파스타면|소면|라면사리/.test(name)) return "1인분";
   if (/식빵/.test(name)) return "2장";
   if (/또띠아/.test(name)) return "1장";
@@ -560,7 +579,7 @@ function ingredientAmount(name, required) {
   if (/감자|당근|양파|양배추|상추|깻잎|대파|무|오이|냉동야채/.test(name)) return "1/2컵(약 70g)";
   if (/간장|고추장|쌈장|마요네즈|참기름|초고추장|핫소스/.test(name)) return "1큰술";
   if (/김가루|견과류/.test(name)) return "1큰술";
-  return required ? "1인분" : "기호에 따라";
+  return "1인분";
 }
 
 function buildIngredientDetails(id, name, priorityNote) {
@@ -580,10 +599,11 @@ function buildIngredientDetails(id, name, priorityNote) {
       : /닭|너겟/.test(name)
         ? "닭가슴살팩과 너겟은 생제품·가열제품 여부가 다를 수 있으므로 라벨을 확인합니다. 생가금류라면 씻지 않고 중심 74°C까지 익힙니다."
         : guidance.safety,
-    servingGuide: `1인분에는 ${ingredientAmount(name, true)} 정도를 기준으로 시작하세요.`
+    servingGuide: `1인분에는 ${ingredientAmount(name)} 정도를 기준으로 시작하세요.`
   };
 }
 
+/* ── 식재료별 보관·안전 출처 및 안내 문구 매핑 ── */
 function storageSourceRefs(id, name) {
   if (id === "potato") return ["bfr-potato", "food-safety-four-steps"];
   if (id === "onion") return ["onions-usa-storage", "food-safety-four-steps"];
@@ -592,7 +612,7 @@ function storageSourceRefs(id, name) {
   if (id === "spam") return ["usda-shelf-stable", "unl-food-storage", "food-safety-four-steps"];
   if (/캔/.test(name)) return ["usda-shelf-stable", "food-safety-four-steps"];
   if (["instant-rice", "cup-rice"].includes(id)) return ["fsa-rice", "food-safety-four-steps"];
-  if (["bread", "bag-ramen", "cup-ramen", "nurungji"].includes(id)) return ["unl-food-storage", "food-safety-four-steps"];
+  if (["bag-ramen", "cup-ramen", "nurungji"].includes(id)) return ["unl-food-storage", "food-safety-four-steps"];
   if (/우유|요거트/.test(name)) return ["fsa-rice", "food-safety-four-steps"];
   if (/계란/.test(name)) return ["fsa-rice", "food-safety-temperatures", "food-safety-four-steps"];
   if (/닭|너겟/.test(name)) return ["food-safety-temperatures", "food-safety-four-steps"];
@@ -682,6 +702,7 @@ function ingredientGuidanceGroup(id) {
   return "eggDairyTofu";
 }
 
+/* ── 별칭 정규화 및 카탈로그 조회 유틸리티 ── */
 export function ingredientAliases(name) {
   const key = ingredientKey(name);
   const group = Object.entries(ALIASES).find(([canonical, aliases]) =>
@@ -694,14 +715,11 @@ export function ingredientKey(value) {
   return String(value || "").trim().toLocaleLowerCase("ko-KR").replace(/[\s/_-]+/g, "");
 }
 
+/** `ALIASES` 동등 그룹에 속하는 표기만 같은 재료로 매칭합니다. */
 export function ingredientNamesMatch(left, right) {
   const leftAliases = ingredientAliases(left).map(ingredientKey);
   const rightAliases = ingredientAliases(right).map(ingredientKey);
   return leftAliases.some((key) => rightAliases.includes(key));
-}
-
-function ingredientListsMatch(names, candidate) {
-  return names.some((name) => ingredientNamesMatch(name, candidate));
 }
 
 function uniqueNames(values) {
