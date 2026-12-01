@@ -128,10 +128,14 @@ test("Supabase outage yields safe diagnostics and recovers without local fallbac
   let reads = 0;
   const upstreamSecret = "upstream-secret-must-not-appear";
   const database = http.createServer((request, response) => {
-    assert.equal(request.url, "/rest/v1/app_users?select=id&limit=1");
+    assert.equal(request.url, "/rest/v1/rpc/check_database_health");
     reads += 1;
     response.writeHead(healthy ? 200 : 401, { "content-type": "application/json" });
-    response.end(healthy ? "[]" : JSON.stringify({ message: upstreamSecret }));
+    response.end(
+      healthy
+        ? JSON.stringify({ ok: true, schema_version: "202612010001" })
+        : JSON.stringify({ message: upstreamSecret })
+    );
   });
   database.listen(0, "127.0.0.1");
   await once(database, "listening");
@@ -150,11 +154,39 @@ test("Supabase outage yields safe diagnostics and recovers without local fallbac
       assert.equal(recovered.status, 200);
       assert.equal(health.supabaseDatabaseConfigured, true);
       assert.equal(health.localDbConfigured, false);
+      assert.equal(health.schemaVersion, "202612010001");
       assert.equal(health.groqConfigured, false);
       assert.equal(health.aiProvider, "fallback");
       assert.equal(reads, 2);
       assert.equal(logs().includes(upstreamSecret), false);
       assert.deepEqual(await readdir(directory), []);
+    });
+  } finally {
+    database.closeAllConnections();
+    await new Promise((resolve) => database.close(resolve));
+  }
+});
+
+test("outdated Supabase schema RPC returns 503 DATABASE_SCHEMA_OUTDATED without leaking secrets", async () => {
+  const upstreamSecret = "schema-secret-must-not-appear";
+  const database = http.createServer((request, response) => {
+    assert.equal(request.url, "/rest/v1/rpc/check_database_health");
+    response.writeHead(404, { "content-type": "application/json" });
+    response.end(JSON.stringify({ code: "PGRST202", message: upstreamSecret }));
+  });
+  database.listen(0, "127.0.0.1");
+  await once(database, "listening");
+  try {
+    await withDeployment({ DATABASE_MODE: "supabase", SUPABASE_DB_ENABLED: "true", SUPABASE_URL: `http://127.0.0.1:${database.address().port}`, SUPABASE_SERVICE_ROLE_KEY: upstreamSecret }, async ({ origin, logs }) => {
+      const response = await fetch(`${origin}/health`);
+      const body = await response.json();
+      assert.equal(response.status, 503);
+      assert.equal(body.details.code, "DATABASE_SCHEMA_OUTDATED");
+      assert.equal(body.details.retryable, false);
+      assert.equal(body.details.upstreamStatus, 404);
+      assert.equal(body.details.upstreamCode, "PGRST202");
+      assert.equal(JSON.stringify(body).includes(upstreamSecret), false);
+      assert.equal(logs().includes(upstreamSecret), false);
     });
   } finally {
     database.closeAllConnections();

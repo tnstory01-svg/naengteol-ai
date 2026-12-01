@@ -3,7 +3,7 @@
 
 import http from "node:http";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
   createCsrfToken,
@@ -60,8 +60,18 @@ const {
   db,
   storageDisabled: STORAGE_DISABLED,
   isDeployed: IS_DEPLOYED,
-  supabaseConfigured: SUPABASE_CONFIGURED
+  supabaseConfigured: SUPABASE_CONFIGURED,
+  legacyFlagIgnored: LEGACY_FLAG_IGNORED
 } = createDatabase({ rootDir: __dirname });
+
+if (LEGACY_FLAG_IGNORED) {
+  console.warn(
+    JSON.stringify({
+      event: "legacy_supabase_flag_ignored",
+      message: "Deployed runtime defaults to DATABASE_MODE=none; set DATABASE_MODE=supabase explicitly to enable Supabase."
+    })
+  );
+}
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -71,6 +81,11 @@ const SESSION_TTL_MS = SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
 const GUEST_COOKIE_NAME = "fi_guest";
 const GUEST_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ADMIN_OVERVIEW_CACHE_TTL_MS = clampInt(process.env.ADMIN_OVERVIEW_CACHE_TTL_SECONDS, 10, 30, 10) * 1000;
+const SESSION_CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
+
+const requestContextCache = new WeakMap();
+let lastSessionCleanupAt = 0;
+let sessionCleanupInFlight = null;
 
 const LEGACY_REDIRECTS = new Map([
   ["/index.html", "/"],
@@ -121,7 +136,11 @@ export async function handleRequest(request, response) {
       await ensureAppReady();
 
       // IP 차단 목록은 DB에 있으므로 DB를 쓰지 않는 모드에서는 확인하지 않는다(요청 제한은 계속 적용).
-      const ipBlock = STORAGE_DISABLED ? null : await resolveIpBlock(request);
+      const isCronCleanup =
+        request.method === "POST" &&
+        url.pathname === "/api/internal/cleanup-sessions" &&
+        hasValidCronSecret(request);
+      const ipBlock = STORAGE_DISABLED || isCronCleanup ? null : await resolveIpBlock(request);
       if (ipBlock) {
         const auth = await resolveSession(request);
         if (!auth || !isAdminUser(auth.user)) {
@@ -155,9 +174,7 @@ export async function handleRequest(request, response) {
 
     if (request.method === "GET" && url.pathname === "/health") {
       await ensureAppReady();
-      if (db.provider === "supabase") {
-        await db.checkHealth();
-      }
+      const healthResult = db.provider === "supabase" ? await db.checkHealth() : null;
       const groqConfigured = Boolean(process.env.GROQ_API_KEY && process.env.GROQ_MODEL);
       sendJson(response, 200, {
         ok: true,
@@ -169,6 +186,7 @@ export async function handleRequest(request, response) {
         supabaseDatabaseConfigured: db.provider === "supabase",
         localDbConfigured: db.provider === "local",
         databaseProvider: db.provider || "local",
+        ...(db.provider === "supabase" ? { schemaVersion: healthResult?.schemaVersion || null } : {}),
         // 화면이 이 값을 보고 로그인·저장 UI를 숨긴다.
         storageMode: STORAGE_DISABLED ? "none" : "server",
         authConfigured: !STORAGE_DISABLED,
@@ -223,6 +241,10 @@ export async function handleRequest(request, response) {
     }
     if (request.method === "POST" && url.pathname === "/api/guest/merge") {
       await handleGuestMerge(request, response);
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/internal/cleanup-sessions") {
+      await handleInternalCleanupSessions(request, response);
       return;
     }
 
@@ -348,7 +370,11 @@ async function ensureAppReady() {
   if (!appReady) {
     appReady = initializeApp().catch((error) => {
       appReady = null;
-      if (error instanceof HttpError || error.code === "DATABASE_UNAVAILABLE") {
+      if (
+        error instanceof HttpError ||
+        error.code === "DATABASE_UNAVAILABLE" ||
+        error.code === "DATABASE_SCHEMA_OUTDATED"
+      ) {
         throw error;
       }
       throw new HttpError(503, "서버 데이터베이스를 준비하지 못했습니다. 잠시 후 다시 시도해 주세요.", {
@@ -374,11 +400,50 @@ function decodeRouteParam(value) {
 
 // --- 게스트 및 계정 인증 핸들러 ---
 
+function hasValidCronSecret(request) {
+  const secret = String(process.env.CRON_SECRET || "").trim();
+  if (!secret) {
+    return false;
+  }
+  const match = /^Bearer\s+(.+)$/i.exec(String(request.headers.authorization || ""));
+  if (!match) {
+    return false;
+  }
+  const expected = Buffer.from(secret, "utf8");
+  const provided = Buffer.from(match[1].trim(), "utf8");
+  return expected.length === provided.length && timingSafeEqual(expected, provided);
+}
+
+function scheduleExpiredSessionCleanup() {
+  if (STORAGE_DISABLED) {
+    return;
+  }
+  const now = Date.now();
+  if (sessionCleanupInFlight || now - lastSessionCleanupAt < SESSION_CLEANUP_INTERVAL_MS) {
+    return;
+  }
+  lastSessionCleanupAt = now;
+  sessionCleanupInFlight = Promise.resolve()
+    .then(() => db.cleanupExpiredSessions(500, new Date(now).toISOString()))
+    .catch(() => {})
+    .finally(() => {
+      sessionCleanupInFlight = null;
+    });
+}
+
+async function handleInternalCleanupSessions(request, response) {
+  if (!hasValidCronSecret(request)) {
+    await requireAdmin(request, { requireCsrf: true });
+  }
+  const result = await db.cleanupExpiredSessions();
+  sendJson(response, 200, { ok: true, ...result });
+}
+
 async function handleGuestSession(request, response) {
-  await db.cleanupExpiredGuestSessions();
   const existing = await resolveGuestSession(request);
   if (existing) {
     sendJson(response, 200, { csrfToken: existing.csrfToken, expiresAt: existing.expiresAt });
+    scheduleExpiredSessionCleanup();
     return;
   }
   const token = createSessionToken();
@@ -393,22 +458,51 @@ async function handleGuestSession(request, response) {
     revokedAt: null
   };
   const guest = await db.createGuestSession(record);
+  requestContextCache.delete(request);
   sendJson(
     response,
     200,
     { csrfToken: guest.csrfToken, expiresAt: guest.expiresAt },
     { "Set-Cookie": serializeGuestCookie(token, request, { cookieName: GUEST_COOKIE_NAME, ttlMs: GUEST_TTL_MS }) }
   );
+  scheduleExpiredSessionCleanup();
+}
+
+function extractRequestTokens(request) {
+  const cookies = parseCookies(request.headers.cookie || "");
+  const rawSessionToken = cookies[SESSION_COOKIE_NAME];
+  const rawGuestToken = cookies[GUEST_COOKIE_NAME];
+  return {
+    sessionTokenHash: rawSessionToken && rawSessionToken.length >= 30 ? hashSessionToken(rawSessionToken) : null,
+    guestTokenHash: rawGuestToken && rawGuestToken.length >= 30 ? hashSessionToken(rawGuestToken) : null,
+    ipHash: hashClientAddress(getClientIp(request))
+  };
+}
+
+/**
+ * 한 HTTP 요청 내에서 IP 차단·사용자 세션·게스트 세션을 1회만 조회하도록 WeakMap에 메모이제이션한다.
+ */
+async function getRequestContext(request) {
+  if (STORAGE_DISABLED) {
+    return { ipBlock: null, auth: null, guest: null };
+  }
+  let pending = requestContextCache.get(request);
+  if (!pending) {
+    const { sessionTokenHash, guestTokenHash, ipHash } = extractRequestTokens(request);
+    pending = db.resolveRequestContext({
+      sessionTokenHash,
+      guestTokenHash,
+      ipHash,
+      nowIso: new Date().toISOString()
+    });
+    requestContextCache.set(request, pending);
+  }
+  return pending;
 }
 
 async function resolveGuestSession(request) {
-  const token = parseCookies(request.headers.cookie || "")[GUEST_COOKIE_NAME];
-  if (!token || token.length < 30) {
-    return null;
-  }
-  const tokenHash = hashSessionToken(token);
-  const now = new Date().toISOString();
-  return db.findGuestSessionByTokenHash(tokenHash, now);
+  const context = await getRequestContext(request);
+  return context.guest || null;
 }
 
 function assertGuestCsrf(request, guest) {
@@ -449,7 +543,10 @@ async function handleGuestMerge(request, response) {
     userId: auth.user.id,
     idempotencyKey
   });
-  const complete = ["completed", "succeeded"].includes(merge?.status);
+  const complete = Boolean(merge?.completed ?? ["completed", "succeeded"].includes(merge?.status));
+  if (complete) {
+    requestContextCache.delete(request);
+  }
   sendJson(
     response,
     200,
@@ -472,17 +569,7 @@ async function handleMenuSelection(request, response) {
     throw new HttpError(400, "추천, 레시피, 요청 키가 모두 필요합니다.");
   }
 
-  const findSelection = async (identity) => typeof db.findMenuSelection === "function"
-    ? db.findMenuSelection({ userId: owner.userId, guestSessionId: owner.guestSessionId, ...identity })
-    : db.get((data) =>
-        (data.menuSelections || []).find(
-          (row) =>
-            (owner.userId ? row.userId === owner.userId : row.guestSessionId === owner.guestSessionId) &&
-            (identity.idempotencyKey ? row.idempotencyKey === identity.idempotencyKey : row.recommendationId === identity.recommendationId)
-        ) || null
-      );
-
-  const replay = await findSelection({ idempotencyKey });
+  const replay = await db.findMenuSelection({ userId: owner.userId, guestSessionId: owner.guestSessionId, idempotencyKey });
   if (replay) {
     sendJson(response, 200, {
       selectionId: replay.id,
@@ -492,20 +579,12 @@ async function handleMenuSelection(request, response) {
     return;
   }
 
-  const prior = await findSelection({ recommendationId });
+  const prior = await db.findMenuSelection({ userId: owner.userId, guestSessionId: owner.guestSessionId, recommendationId });
   if (prior) {
     throw duplicateSelectionError(prior);
   }
 
-  const exposure = typeof db.getRecommendationExposure === "function"
-    ? await db.getRecommendationExposure({ recommendationId, userId: owner.userId, guestSessionId: owner.guestSessionId })
-    : await db.get((data) =>
-        data.recommendationLogs.find(
-          (row) =>
-            row.recommendationId === recommendationId &&
-            (owner.userId ? row.userId === owner.userId : row.guestSessionId === owner.guestSessionId)
-        )
-      );
+  const exposure = await db.getRecommendationExposure({ recommendationId, userId: owner.userId, guestSessionId: owner.guestSessionId });
   const snapshot = exposure?.snapshot || exposure?.recommendation;
   const recipe = (snapshot?.recipes || []).find((item) => item.id === recipeId || item.recipeId === recipeId);
   if (!recipe) {
@@ -576,28 +655,18 @@ async function handleRegister(request, response) {
     createdAt: now,
     updatedAt: now
   };
-  const user = typeof db.insertUser === "function"
-    ? await (async () => {
-        if (await db.findUserByEmail(email)) {
-          throw new HttpError(409, "이미 가입된 이메일입니다.");
-        }
-        try {
-          return publicUser(await db.insertUser(record));
-        } catch (error) {
-          if (isUniqueConstraintError(error)) {
-            throw new HttpError(409, "이미 가입된 이메일입니다.");
-          }
-          throw error;
-        }
-      })()
-    : await db.mutate((data) => {
-        if (data.users.some((item) => item.email === email)) {
-          throw new HttpError(409, "이미 가입된 이메일입니다.");
-        }
-
-        data.users.push(record);
-        return publicUser(record);
-      });
+  if (await db.findUserByEmail(email)) {
+    throw new HttpError(409, "이미 가입된 이메일입니다.");
+  }
+  let user;
+  try {
+    user = publicUser(await db.insertUser(record));
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      throw new HttpError(409, "이미 가입된 이메일입니다.");
+    }
+    throw error;
+  }
 
   const session = await createUserSession(user, request);
   let merge = null;
@@ -608,7 +677,7 @@ async function handleRegister(request, response) {
       idempotencyKey: guestMergeIdempotencyKey
     });
   }
-  const mergeComplete = !guest || ["completed", "succeeded"].includes(merge?.status);
+  const mergeComplete = !guest || Boolean(merge?.completed ?? ["completed", "succeeded"].includes(merge?.status));
   const cookies = [
     session.cookie,
     ...(guest && mergeComplete ? [clearGuestCookie(request, { cookieName: GUEST_COOKIE_NAME })] : [])
@@ -625,9 +694,7 @@ async function handleLogin(request, response) {
     throw new HttpError(401, "이메일 또는 비밀번호가 올바르지 않습니다.");
   }
 
-  const userRecord = typeof db.findUserByEmail === "function"
-    ? await db.findUserByEmail(email)
-    : await db.get((data) => data.users.find((item) => item.email === email));
+  const userRecord = await db.findUserByEmail(email);
   const validPassword = userRecord ? await verifyPassword(password, userRecord.passwordHash) : false;
 
   if (!validPassword) {
@@ -656,13 +723,8 @@ async function handleLogout(request, response) {
 
   if (auth) {
     assertCsrf(request, auth.session);
-    if (typeof db.deleteSessionByTokenHash === "function") {
-      await db.deleteSessionByTokenHash(auth.session.tokenHash);
-    } else {
-      await db.mutate((data) => {
-        data.sessions = data.sessions.filter((session) => session.tokenHash !== auth.session.tokenHash);
-      });
-    }
+    await db.deleteSessionByTokenHash(auth.session.tokenHash);
+    requestContextCache.delete(request);
   }
 
   sendJson(response, 200, { ok: true }, { "Set-Cookie": clearSessionCookie(request, { cookieName: SESSION_COOKIE_NAME }) });
@@ -795,9 +857,8 @@ async function handleShortcutDelete(request, response, shortcutId) {
 async function handleRecommendationHistory(request, response, url) {
   const auth = await requireSession(request);
   const limit = clampInt(url.searchParams.get("limit"), 1, 50, 10);
-  const selections = await db.listMenuSelections({ userId: auth.user.id, limit });
-  const totalSavings = await db.getRealizedSavingsTotal({ userId: auth.user.id });
-  sendJson(response, 200, { logs: selections, selections, totalSavings, legacySavingsExcluded: true });
+  const history = await db.getRecommendationHistory(auth.user.id, limit);
+  sendJson(response, 200, history);
 }
 
 async function handleRecommend(request, response) {
@@ -907,26 +968,7 @@ async function ensureAdminAccount() {
     updatedAt: now
   };
 
-  if (typeof db.ensureAdminUser === "function") {
-    await db.ensureAdminUser(record);
-    return;
-  }
-
-  await db.mutate((data) => {
-    const existing = data.users.find((item) => item.email === email);
-    if (existing) {
-      existing.displayName = displayName;
-      existing.passwordHash = passwordHash;
-      existing.role = "admin";
-      existing.status = "active";
-      existing.permissions = asObject(existing.permissions);
-      existing.updatedAt = now;
-      return publicUser(existing);
-    }
-
-    data.users.push(record);
-    return publicUser(record);
-  });
+  await db.ensureAdminUser(record);
 }
 
 async function createUserSession(user, request) {
@@ -948,15 +990,8 @@ async function createUserSession(user, request) {
     ipHash: hashClientAddress(getClientIp(request))
   };
 
-  if (typeof db.createSession === "function") {
-    await db.createSession(record, now.toISOString());
-  } else {
-    await db.mutate((data) => {
-      const currentTime = Date.now();
-      data.sessions = data.sessions.filter((session) => new Date(session.expiresAt).getTime() > currentTime);
-      data.sessions.push(record);
-    });
-  }
+  await db.createSession(record);
+  requestContextCache.delete(request);
 
   return {
     csrfToken,
@@ -965,38 +1000,8 @@ async function createUserSession(user, request) {
 }
 
 async function resolveSession(request) {
-  const cookies = parseCookies(request.headers.cookie || "");
-  const token = cookies[SESSION_COOKIE_NAME];
-  if (!token || token.length < 30) {
-    return null;
-  }
-
-  const tokenHash = hashSessionToken(token);
-  if (typeof db.findActiveSessionAuth === "function") {
-    return db.findActiveSessionAuth(tokenHash, new Date().toISOString());
-  }
-
-  const now = Date.now();
-  return db.get((data) => {
-    const session = data.sessions.find((item) => item.tokenHash === tokenHash);
-    if (!session || new Date(session.expiresAt).getTime() <= now) {
-      return null;
-    }
-
-    const user = data.users.find((item) => item.id === session.userId);
-    if (!user) {
-      return null;
-    }
-
-    if (normalizeUserStatus(user.status) !== "active") {
-      return null;
-    }
-
-    return {
-      session,
-      user
-    };
-  });
+  const context = await getRequestContext(request);
+  return context.auth || null;
 }
 
 async function requireSession(request, options = {}) {
@@ -1022,15 +1027,8 @@ async function requireAdmin(request, options = {}) {
 }
 
 async function resolveIpBlock(request) {
-  const ipHash = hashClientAddress(getClientIp(request));
-  if (typeof db.findIpBlockByHash === "function") {
-    return db.findIpBlockByHash(ipHash);
-  }
-
-  return db.get((data) => {
-    const ipBlocks = Array.isArray(data.ipBlocks) ? data.ipBlocks : [];
-    return ipBlocks.find((block) => block.ipHash === ipHash) || null;
-  });
+  const context = await getRequestContext(request);
+  return context.ipBlock || null;
 }
 
 function publicUser(user) {

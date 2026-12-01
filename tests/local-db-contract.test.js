@@ -156,8 +156,96 @@ test("menu selection merge resolves recommendation and idempotency collisions ac
   try {
     const result = await db.mergeGuestIntoAccount({ guestSessionId: "g", accountId: "u", idempotencyKey: "merge-collisions" });
     assert.equal(result.status, "completed");
+    assert.equal(result.completed, true);
     const rows = await db.get((data) => data.menuSelections);
     assert.deepEqual(rows.map((row) => row.id), ["account-rec"]);
     assert.equal(result.steps.find((step) => step.entity === "menuSelections").accountKeptCount, 2);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("resolveRequestContext, adminUpdateUserAccount guards, and recommendationLogs merge ownership parity", async () => {
+  const { db, dir } = await dbWith({
+    schemaVersion: 2,
+    users: [
+      { id: "admin-1", email: "admin1@example.com", displayName: "A1", role: "admin", status: "active", createdAt: "2026-01-01", updatedAt: "2026-01-01" },
+      { id: "admin-2", email: "admin2@example.com", displayName: "A2", role: "admin", status: "suspended", createdAt: "2026-01-02", updatedAt: "2026-01-02" },
+      { id: "user-1", email: "user1@example.com", displayName: "U1", role: "user", status: "active", createdAt: "2026-01-03", updatedAt: "2026-01-03" }
+    ],
+    sessions: [
+      { id: "ses-a1", userId: "admin-1", tokenHash: "h-a1", csrfToken: "c-a1", expiresAt: "2099-01-01T00:00:00.000Z" },
+      { id: "ses-u1", userId: "user-1", tokenHash: "h-u1", csrfToken: "c-u1", expiresAt: "2099-01-01T00:00:00.000Z" }
+    ],
+    ipBlocks: [{ id: "blk-1", ipHash: "blocked-ip", reason: "test", createdAt: "2026-01-01" }],
+    guestSessions: [
+      { id: "g1", tokenHash: "h-g1", csrfToken: "c-g1", expiresAt: "2099-01-01T00:00:00.000Z", revokedAt: null }
+    ],
+    pantryItems: [],
+    userShortcuts: [],
+    menuSelections: [],
+    recommendationLogs: [
+      { id: "exp-1", ownerId: "g1", userId: null, guestSessionId: "g1", recommendationId: "rec-1", snapshot: { recipes: [{ id: "r1" }] }, createdAt: "2026-01-04" }
+    ],
+    savingsLogs: [],
+    mergeTransactions: [],
+    mergeTransactionSteps: []
+  });
+
+  try {
+    const ctx = await db.resolveRequestContext({
+      sessionTokenHash: "h-a1",
+      guestTokenHash: "h-g1",
+      ipHash: "blocked-ip",
+      nowIso: "2026-06-01T00:00:00.000Z"
+    });
+    assert.equal(ctx.ipBlock.id, "blk-1");
+    assert.equal(ctx.auth.user.id, "admin-1");
+    assert.equal(ctx.guest.id, "g1");
+
+    assert.equal(
+      (await db.adminUpdateUserAccount({ actorUserId: "admin-1", targetUserId: "missing", role: "user" })).outcome,
+      "not_found"
+    );
+    assert.equal(
+      (await db.adminUpdateUserAccount({ actorUserId: "admin-1", targetUserId: "admin-1", status: "suspended" })).outcome,
+      "self_forbidden"
+    );
+    // admin-2 is suspended, so suspending admin-1 by admin-2 triggers last_active_admin;
+    // first promote user-1 to admin? No, test demoting admin-2 vs suspending admin-1 as actor admin-2:
+    assert.equal(
+      (await db.adminUpdateUserAccount({ actorUserId: "admin-2", targetUserId: "admin-1", status: "suspended" })).outcome,
+      "last_active_admin"
+    );
+    assert.equal(
+      (await db.adminUpdateUserAccount({ actorUserId: "admin-1", targetUserId: "admin-2", role: "user" })).outcome,
+      "updated"
+    );
+    assert.equal(
+      (await db.adminUpdateUserAccount({ actorUserId: "user-1", targetUserId: "admin-1", role: "user" })).outcome,
+      "last_admin"
+    );
+
+    const suspendedUser = await db.adminUpdateUserAccount({
+      actorUserId: "admin-1",
+      targetUserId: "user-1",
+      status: "suspended"
+    });
+    assert.equal(suspendedUser.outcome, "updated");
+    assert.equal(await db.findActiveSessionAuth("h-u1", "2026-06-01T00:00:00.000Z"), null);
+
+    const merge = await db.mergeGuestIntoAccount({
+      guestSessionId: "g1",
+      userId: "user-1",
+      idempotencyKey: "merge-rec-logs"
+    });
+    assert.equal(merge.status, "completed");
+    assert.equal(merge.completed, true);
+    assert.equal(merge.steps.find((step) => step.category === "pantry_items").completed, true);
+    assert.equal(merge.steps.find((step) => step.category === "shortcuts").entity, "userShortcuts");
+    assert.equal(merge.steps.find((step) => step.category === "menu_selections").completed, true);
+
+    const exposure = await db.getRecommendationExposure({ recommendationId: "rec-1", userId: "user-1" });
+    assert.equal(exposure.id, "exp-1");
+    assert.equal(exposure.userId, "user-1");
+    assert.equal(exposure.guestSessionId, null);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

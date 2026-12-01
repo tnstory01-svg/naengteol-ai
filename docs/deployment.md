@@ -11,26 +11,29 @@ Vercel 프로젝트의 서버 환경 변수:
 ```text
 NODE_ENV=production
 SESSION_COOKIE_SECURE=true
-SUPABASE_DB_ENABLED=true
+DATABASE_MODE=supabase
 SUPABASE_URL=<project-url>
 SUPABASE_SERVICE_ROLE_KEY=<server-secret>
 SUPABASE_SCHEMA=public
-SUPABASE_MAX_ROWS=5000
 ```
+
+`DATABASE_MODE`가 DB 선택의 단일 기본 스위치다. 운영(Vercel) 환경은 `DATABASE_MODE=supabase`를 명시하지 않으면 기본값 `none`으로 동작한다. Supabase 없이 무상태(stateless)로 운영할 때는 `DATABASE_MODE=none`으로 설정한다(`SUPABASE_DB_ENABLED`는 `DATABASE_MODE`가 비어 있는 로컬 개발 전용 보조 토글이다). 외부 스케줄러나 Vercel Cron으로 만료 세션 정리를 호출할 때는 선택적으로 `CRON_SECRET`을 함께 설정한다.
 
 같은 주소에서 프론트와 API를 제공할 때 `FRONTEND_ORIGIN`은 비워도 된다. 별도 프론트가 필요할 때만 정확한 HTTPS origin을 설정한다. 관리자 초기 계정이 필요하면 `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_DISPLAY_NAME`을 서버 환경에만 설정한다.
 
 **Groq는 현재 의도적으로 제외한다.** `GROQ_API_KEY`와 `GROQ_MODEL`을 비워 두고 기존 fallback 추천을 사용한다. 키 등록이나 실제 제공자 호출을 배포 선행 조건으로 삼지 않는다. `.env`, 서비스 롤 키, 관리자 비밀번호는 저장소·프론트·문서에 넣지 않는다.
 
-Vercel 함수의 파일시스템은 영구 DB 저장소로 사용할 수 없다. [Vercel 런타임 문서](https://vercel.com/docs/functions/runtimes)에 따르면 일반 파일시스템은 읽기 전용이며 `/tmp`는 임시 공간이다. 이 앱은 production 또는 `VERCEL=1`일 때 Supabase를 요구하며 `/tmp`나 메모리 DB로 대체하지 않는다.
+Vercel 함수의 파일시스템은 영구 DB 저장소로 사용할 수 없다. [Vercel 런타임 문서](https://vercel.com/docs/functions/runtimes)에 따르면 일반 파일시스템은 읽기 전용이며 `/tmp`는 임시 공간이다. 이 앱은 production 또는 `VERCEL=1`일 때 `/tmp`나 로컬 파일 DB로 대체하지 않으며, 영구 저장이 필요하면 `DATABASE_MODE=supabase`를 사용한다(`DATABASE_MODE=none`이면 로그인·저장 없이 추천과 챗봇만 무상태로 동작한다).
 
 ## DB 준비와 진단
 
 신규 DB에는 `supabase/schema.sql`을 적용한다. 기존 DB는 `supabase/migrations/`의 적용 이력을 먼저 확인하고 미적용 변경만 순서대로 반영한다. 이미 적용된 스키마를 무작정 재실행하지 않는다.
 
-후속 변경은 [게스트 스키마](../supabase/migrations/202607110001_guest_selection_merge.sql)와 [보안·세션 정리 수정](../supabase/migrations/202609080001_security_cleanup.sql)이다. 먼저 [읽기 전용 SQL 점검](../supabase/security-audit.sql)과 `npx supabase migration list`로 적용 이력을 확인한다. SQL 점검 파일은 SQL 편집기에서 각 조회 결과를 확인한다. CLI Management API 경로는 마지막 조회 결과만 반환하므로 필요한 조회를 개별 실행한다. 운영 스키마가 준비된 경우 `npx supabase db push --dry-run`으로 미적용 변경을 확인한 뒤 적용한다. 최초 게스트 마이그레이션은 모호한 소유권 데이터를 격리하므로 이력 확인 없이 다시 실행하지 않는다. `db reset`이나 스키마 전체 재실행은 연결 복구 절차가 아니다. 이 저장소는 마이그레이션을 자동 실행하지 않는다.
+후속 변경은 [게스트 스키마](../supabase/migrations/202607110001_guest_selection_merge.sql), [보안·세션 정리 수정](../supabase/migrations/202609080001_security_cleanup.sql), [DB 연결·RPC 하드닝](../supabase/migrations/202612010001_db_connection_and_rpc_hardening.sql)이다. 먼저 [읽기 전용 SQL 점검](../supabase/security-audit.sql)과 `npx supabase migration list`로 적용 이력을 확인한다. SQL 점검 파일은 SQL 편집기에서 각 조회 결과를 확인한다. CLI Management API 경로는 마지막 조회 결과만 반환하므로 필요한 조회를 개별 실행한다. 운영 스키마가 준비된 경우 `npx supabase db push --dry-run`으로 미적용 변경을 확인한 뒤 적용한다. 최초 게스트 마이그레이션은 모호한 소유권 데이터를 격리하므로 이력 확인 없이 다시 실행하지 않는다. `db reset`이나 스키마 전체 재실행은 연결 복구 절차가 아니다. 이 저장소는 마이그레이션을 자동 실행하지 않는다.
 
 보안 수정은 앱 테이블의 RLS를 활성화하고 `PUBLIC`, `anon`, `authenticated`의 직접 테이블·RPC 접근을 차단하며 서버용 `service_role` 권한을 유지한다. 앱은 자체 세션을 검증하는 서버를 통해 DB를 이용한다. 병합 기록이 참조하는 게스트 세션은 감사 기록을 보존하기 위해 남긴다. 정리 함수는 병합 중 잠긴 세션을 건너뛴다. 별도의 기록 보존 기간이나 영구 삭제 정책은 추가하지 않는다.
+
+만료된 사용자·게스트 세션 정리는 로그인 및 부트스트랩 요청 지연과 분리되어 있으며, Supabase `pg_cron`(`select public.cleanup_expired_sessions(500);`) 또는 `Authorization: Bearer <CRON_SECRET>` 헤더를 포함한 `POST /api/internal/cleanup-sessions` 스케줄 호출로 주기적으로 실행할 수 있다.
 
 `npm run test:sql`은 PGlite PostgreSQL 18에서 기존 권한 누락과 외래키 정리 실패를 재현한 뒤, 수정 적용·재적용·역할별 접근·데이터 보존·병합 재시도를 검증한다. `pgcrypto` 설치문만 생략하고 엔진 내장 `gen_random_uuid()`를 사용한다. 운영 Supabase의 실제 버전, 확장, 동시 연결, 마이그레이션 적용 여부와 PostgREST 캐시는 별도로 검증해야 한다.
 
@@ -50,13 +53,15 @@ Supabase CLI는 `npx supabase login`, `npx supabase link --project-ref uoqzntvgt
 }
 ```
 
-헬스 체크는 `app_users`에서 ID 최대 1행을 조회한다. 이는 연결·해당 테이블 조회 권한 확인이며, 전체 스키마·쓰기·회원가입·병합 검증을 대신하지 않는다. [기능 복구 체크리스트](limited-feature-recovery-plan.md)의 실제 저장·재조회까지 확인한다.
+헬스 체크는 기존의 단순 `app_users` 1행 조회 대신 `rpc/check_database_health`를 호출해 핵심 테이블 존재 여부와 마이그레이션 버전(`202612010001`)을 함께 검증한다. 다만 이는 연결·핵심 스키마·버전 확인이며, 전체 쓰기·회원가입·병합 동작을 대신 검증하지 않으므로 [기능 복구 체크리스트](limited-feature-recovery-plan.md)의 실제 저장·재조회까지 확인한다.
 
 503 응답의 `details`에 `code`, `requestId`, `path`, `retryable`을 제공한다. 같은 요청 ID로 서버 로그를 찾는다.
 
 | 코드 | 대응 |
 | --- | --- |
-| `DATABASE_CONFIGURATION_REQUIRED` | Supabase 활성화 여부와 URL·서비스 롤 키 설정을 확인한 뒤 재배포한다. |
+| `DATABASE_DISABLED` | `DATABASE_MODE=none`으로 DB가 비활성화되어 있다. 인증·저장 기능이 필요하면 `DATABASE_MODE=supabase`(로컬은 `local`)와 연결 변수를 설정한 뒤 재배포한다. |
+| `DATABASE_CONFIGURATION_REQUIRED` | `DATABASE_MODE=supabase` 설정과 `SUPABASE_URL`·`SUPABASE_SERVICE_ROLE_KEY` 값을 확인한 뒤 재배포한다. |
+| `DATABASE_SCHEMA_OUTDATED` | `rpc/check_database_health`가 핵심 테이블 누락이나 구버전 마이그레이션(`202612010001` 미적용)을 감지했다. 미적용 마이그레이션을 순서대로 반영한다. |
 | `DATABASE_INITIALIZATION_FAILED` | DB 초기화와 관리자 초기 계정 설정을 확인한다. 원인 수정 후 다음 요청에서 재시도한다. |
 | `ADMIN_CONFIGURATION_INVALID` | `details.fields`에 표시된 관리자 환경 변수의 형식·비밀번호 정책을 수정하거나, 초기 계정 생성이 필요 없으면 관리자 이메일·비밀번호를 둘 다 제거하고 재배포한다. |
 | `DATABASE_UNAVAILABLE` | 프로젝트 연결, 테이블·권한·키 상태를 확인한다. 재시도 불가이면 설정을 먼저 수정한다. |

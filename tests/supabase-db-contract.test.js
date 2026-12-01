@@ -117,6 +117,10 @@ test("merge sends one idempotent RPC and reads stored step summary", async () =>
     return jsonResponse([{ id: "tx1", guest_session_id: "g1", user_id: "u1", idempotency_key: "merge-1", status: "succeeded", created_at: "2026-07-11T00:00:00Z", completed_at: "2026-07-11T00:00:01Z", merge_transaction_steps: [{ id: "step1", category: "pantry_items", status: "succeeded", attempts: 1, added_count: 2, account_kept_count: 1, skipped_count: 0, failed_count: 0 }] }]);
   }, () => database().mergeGuestIntoAccount({ guestSessionId: "g1", userId: "u1", idempotencyKey: "merge-1" }));
   assert.equal(result.id, "tx1");
+  assert.equal(result.completed, true);
+  assert.equal(result.steps[0].category, "pantry_items");
+  assert.equal(result.steps[0].entity, "pantryItems");
+  assert.equal(result.steps[0].completed, true);
   assert.equal(result.steps[0].accountKeptCount, 1);
   assert.equal(calls.filter((call) => call.url.endsWith("rpc/merge_guest_into_account")).length, 1);
   assert.equal(calls[0].body.p_idempotency_key, "merge-1");
@@ -136,7 +140,7 @@ test("exposure lookup scopes recommendation IDs to the durable owner", async () 
   assert.equal(exposure.id, "r1");
   assert.equal(exposure.recommendation.recipes[0].id, "recipe-1");
   assert.match(urls[0], /id=eq\.r1/);
-  assert.match(urls[0], /anonymous_id=eq\.guest%3Ag1/);
+  assert.equal(urls[0].includes("or=(guest_session_id.eq.g1,anonymous_id.eq.guest%3Ag1)"), true);
 });
 
 test("pantry rows preserve guest owner and stable ID columns", async () => {
@@ -169,13 +173,271 @@ test("selection lookup is owner scoped for post-merge replay", async () => {
 
 test("duplicate insert retains only its safe SQLSTATE for conflict handling", async () => {
   const privateDetail = "sensitive-email-and-SQL-must-not-leak";
-  await withMockFetch(async () => jsonResponse({ code: "23505", message: privateDetail, details: privateDetail }, 409), async () => {
+  await withMockFetch(async () => jsonResponse({ code: "23505", message: privateDetail, details: privateDetail, hint: privateDetail }, 409), async () => {
     await assert.rejects(database().insertUser({ id: "u1", email: "test@example.invalid" }), (error) => {
       assert.equal(error.databaseCode, "23505");
+      assert.equal(error.upstreamCode, "23505");
       assert.equal(error.upstreamStatus, 409);
+      assert.equal(error.target, "app_users");
+      assert.equal(error.failureKind, "http_status");
       assert.equal(error.message.includes(privateDetail), false);
       assert.equal(JSON.stringify(error).includes(privateDetail), false);
       return true;
     });
   });
+});
+
+test("SupabaseDatabase does not expose legacy snapshot get or mutate methods", () => {
+  const db = database();
+  assert.equal(db.get, undefined);
+  assert.equal(db.mutate, undefined);
+});
+
+test("getRecommendationHistory calls realized savings RPC so totalSavings is not truncated by limit", async () => {
+  const calls = [];
+  const history = await withMockFetch(async (url, options) => {
+    calls.push({ url: String(url), body: options?.body ? JSON.parse(options.body) : null });
+    if (String(url).includes("rpc/get_realized_savings_total")) {
+      return jsonResponse(12500);
+    }
+    return jsonResponse([
+      {
+        id: "s1",
+        user_id: "u1",
+        recommendation_id: "r1",
+        recipe_id: "rec-1",
+        idempotency_key: "k1",
+        recipe_snapshot: { id: "rec-1", name: "계란밥" },
+        estimated_savings: 4000,
+        selected_at: "2026-08-01T00:00:00Z"
+      }
+    ]);
+  }, () => database().getRecommendationHistory("u1", 1));
+
+  assert.equal(history.selections.length, 1);
+  assert.equal(history.selections[0].snapshot.name, "계란밥");
+  assert.equal(history.selections[0].recipeSnapshot.name, "계란밥");
+  assert.equal(history.totalSavings, 12500);
+  assert.equal(calls.some((call) => call.url.endsWith("/rest/v1/rpc/get_realized_savings_total")), true);
+});
+
+test("resolveRequestContext calls rpc/resolve_request_context once and maps ipBlock, auth, and guest", async () => {
+  const calls = [];
+  const db = database();
+
+  await withMockFetch(async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    return jsonResponse({
+      ip_block: { id: "b1", ip_hash: "ip-h", reason: "abuse", created_at: "2026-08-01T00:00:00Z" },
+      session: { id: "ses1", user_id: "u1", token_hash: "s-h", csrf_token: "csrf-u", created_at: "2026-08-01T00:00:00Z", last_seen_at: "2026-08-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z" },
+      user: { id: "u1", email: "user@example.com", display_name: "사용자", role: "user", status: "active", permissions: {}, created_at: "2026-08-01T00:00:00Z", updated_at: "2026-08-01T00:00:00Z" },
+      guest: { id: "g1", token_hash: "g-h", csrf_token: "csrf-g", created_at: "2026-08-01T00:00:00Z", last_seen_at: "2026-08-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", revoked_at: null }
+    });
+  }, async () => {
+    const empty = await db.resolveRequestContext({});
+    assert.deepEqual(empty, { ipBlock: null, auth: null, guest: null });
+    assert.equal(calls.length, 0);
+
+    const ctx = await db.resolveRequestContext({
+      sessionTokenHash: "s-h",
+      guestTokenHash: "g-h",
+      ipHash: "ip-h",
+      nowIso: "2026-08-01T00:00:00Z"
+    });
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].url, /\/rest\/v1\/rpc\/resolve_request_context$/);
+    assert.deepEqual(calls[0].body, {
+      p_session_token_hash: "s-h",
+      p_guest_token_hash: "g-h",
+      p_ip_hash: "ip-h",
+      p_now: "2026-08-01T00:00:00Z"
+    });
+    assert.equal(ctx.ipBlock.id, "b1");
+    assert.equal(ctx.auth.session.id, "ses1");
+    assert.equal(ctx.auth.user.email, "user@example.com");
+    assert.equal(ctx.guest.id, "g1");
+  });
+});
+
+test("findActiveSessionAuth embeds app_users!inner in a single HTTP request", async () => {
+  const urls = [];
+  const auth = await withMockFetch(async (url) => {
+    urls.push(String(url));
+    return jsonResponse([
+      {
+        id: "ses1",
+        user_id: "u1",
+        token_hash: "tok",
+        csrf_token: "csrf",
+        created_at: "2026-08-01T00:00:00Z",
+        last_seen_at: "2026-08-01T00:00:00Z",
+        expires_at: "2099-01-01T00:00:00Z",
+        app_users: {
+          id: "u1",
+          email: "active@example.com",
+          display_name: "활성",
+          role: "user",
+          status: "active",
+          permissions: {},
+          created_at: "2026-08-01T00:00:00Z",
+          updated_at: "2026-08-01T00:00:00Z"
+        }
+      }
+    ]);
+  }, () => database().findActiveSessionAuth("tok", "2026-08-01T00:00:00Z"));
+
+  assert.equal(urls.length, 1);
+  assert.match(urls[0], /app_users!inner\(/);
+  assert.match(urls[0], /app_users\.status=eq\.active/);
+  assert.equal(auth.session.id, "ses1");
+  assert.equal(auth.user.email, "active@example.com");
+});
+
+test("adminUpdateUserAccount delegates to rpc/admin_update_user_account", async () => {
+  const calls = [];
+  await withMockFetch(async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    if (calls.length === 1) {
+      return jsonResponse({
+        outcome: "updated",
+        user: { id: "u2", email: "u2@example.com", display_name: "U2", role: "admin", status: "active", permissions: {}, created_at: "2026-08-01T00:00:00Z", updated_at: "2026-08-02T00:00:00Z" }
+      });
+    }
+    return jsonResponse({ outcome: "last_admin" });
+  }, async () => {
+    const updated = await database().adminUpdateUserAccount({
+      actorUserId: "u1",
+      targetUserId: "u2",
+      role: "admin",
+      status: "active",
+      nowIso: "2026-08-02T00:00:00Z"
+    });
+    assert.equal(updated.outcome, "updated");
+    assert.equal(updated.user.role, "admin");
+    assert.match(calls[0].url, /\/rest\/v1\/rpc\/admin_update_user_account$/);
+
+    const blocked = await database().adminUpdateUserAccount({
+      actorUserId: "u1",
+      targetUserId: "u2",
+      role: "user",
+      nowIso: "2026-08-02T00:00:00Z"
+    });
+    assert.equal(blocked.outcome, "last_admin");
+    assert.equal(blocked.user, null);
+  });
+});
+
+test("checkHealth calls rpc/check_database_health and maps 404 PGRST202 to DATABASE_SCHEMA_OUTDATED", async () => {
+  const healthy = await withMockFetch(
+    async (url) => {
+      assert.match(String(url), /\/rest\/v1\/rpc\/check_database_health$/);
+      return jsonResponse({ ok: true, schema_version: "202612010001" });
+    },
+    () => database().checkHealth()
+  );
+  assert.deepEqual(healthy, { ok: true, schemaVersion: "202612010001" });
+
+  await withMockFetch(
+    async () => jsonResponse({ code: "PGRST202", message: "Could not find the function" }, 404),
+    async () => {
+      await assert.rejects(database().checkHealth(), (error) => {
+        assert.equal(error.code, "DATABASE_SCHEMA_OUTDATED");
+        assert.equal(error.retryable, false);
+        assert.equal(error.upstreamStatus, 404);
+        assert.equal(error.upstreamCode, "PGRST202");
+        assert.equal(error.target, "rpc/check_database_health");
+        return true;
+      });
+    }
+  );
+});
+
+test("safe error metadata strips query parameters, filters invalid upstream codes, and classifies network failures", async () => {
+  const secretMessage = "secret@example.com";
+  await withMockFetch(
+    async () => jsonResponse({ code: "NOT_SAFE_CODE_LEAK", message: secretMessage }, 500),
+    async () => {
+      await assert.rejects(database().findUserByEmail(secretMessage), (error) => {
+        assert.equal(error.code, "DATABASE_UNAVAILABLE");
+        assert.equal(error.retryable, true);
+        assert.equal(error.target, "app_users");
+        assert.equal(error.failureKind, "http_status");
+        assert.equal(error.upstreamCode, undefined);
+        assert.equal(JSON.stringify(error).includes(secretMessage), false);
+        return true;
+      });
+    }
+  );
+
+  await withMockFetch(
+    async () => {
+      const timeoutErr = new Error("aborted");
+      timeoutErr.name = "TimeoutError";
+      throw timeoutErr;
+    },
+    async () => {
+      await assert.rejects(database().findUserById("u1"), (error) => {
+        assert.equal(error.code, "DATABASE_UNAVAILABLE");
+        assert.equal(error.retryable, true);
+        assert.equal(error.target, "app_users");
+        assert.equal(error.failureKind, "timeout");
+        return true;
+      });
+    }
+  );
+});
+
+test("getAdminOverviewSnapshot uses rpc/get_admin_user_metrics and createSession avoids synchronous DELETE", async () => {
+  const calls = [];
+  await withMockFetch(async (url, options) => {
+    calls.push({ url: String(url), method: options.method });
+    const parsed = new URL(url);
+    if (parsed.pathname.endsWith("/app_users") && options.headers?.Range) {
+      return new Response(JSON.stringify([{ id: "u1", email: "a@example.com", display_name: "A", role: "admin", status: "active", permissions: {}, created_at: "2026-08-01T00:00:00Z", updated_at: "2026-08-01T00:00:00Z" }]), {
+        status: 200,
+        headers: { "content-type": "application/json", "content-range": "0-0/1" }
+      });
+    }
+    if (parsed.pathname.endsWith("/ip_blocks") && options.headers?.Range) {
+      return new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { "content-type": "application/json", "content-range": "0-0/0" }
+      });
+    }
+    if (options.headers?.Prefer === "count=exact") {
+      return new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { "content-type": "application/json", "content-range": "0-0/1" }
+      });
+    }
+    if (parsed.pathname.endsWith("/rpc/get_admin_user_metrics")) {
+      return jsonResponse([{ user_id: "u1", pantry_count: 3, recommendation_count: 4, savings_total: 9000 }]);
+    }
+    return jsonResponse([]);
+  }, async () => {
+    const snapshot = await database().getAdminOverviewSnapshot({
+      userPage: 1,
+      userPageSize: 25,
+      ipBlockPage: 1,
+      ipBlockPageSize: 50,
+      nowIso: "2026-08-01T00:00:00Z"
+    });
+    assert.deepEqual(snapshot.data.userMetrics.u1, {
+      pantryCount: 3,
+      recommendationCount: 4,
+      savingsTotal: 9000
+    });
+    assert.equal(calls.some((call) => call.url.includes("rpc/get_admin_user_metrics")), true);
+    assert.equal(calls.some((call) => call.url.includes("pantry_items")), false);
+    assert.equal(calls.some((call) => call.url.includes("recommendation_logs")), false);
+    assert.equal(calls.some((call) => call.url.includes("menu_selections")), false);
+  });
+
+  const sessionCalls = [];
+  await withMockFetch(async (url, options) => {
+    sessionCalls.push({ url: String(url), method: options.method });
+    return new Response(null, { status: 201 });
+  }, () => database().createSession({ id: "s1", userId: "u1", tokenHash: "th", csrfToken: "c", createdAt: "2026-08-01T00:00:00Z", lastSeenAt: "2026-08-01T00:00:00Z", expiresAt: "2026-08-08T00:00:00Z" }));
+  assert.equal(sessionCalls.length, 1);
+  assert.equal(sessionCalls[0].method, "POST");
 });
