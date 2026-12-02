@@ -6,6 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 const schema = await readFile(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
 const repair = await readFile(new URL('../supabase/migrations/202609080001_security_cleanup.sql', import.meta.url), 'utf8');
 const hardening = await readFile(new URL('../supabase/migrations/202612010001_db_connection_and_rpc_hardening.sql', import.meta.url), 'utf8');
+const publicRecipes = await readFile(new URL('../supabase/migrations/202612020001_public_recipes_catalog.sql', import.meta.url), 'utf8');
 const baseline = schema.split('-- Security and cleanup repair (202609080001).')[0];
 // PGlite has built-in gen_random_uuid; pgcrypto installation is deployment-specific.
 const executable = (sql) => sql.replace('create extension if not exists pgcrypto;', '');
@@ -65,13 +66,18 @@ test('PostgreSQL reproduces old privilege/cleanup defects, then preserves data w
 test('fresh bootstrap contains exact follow-up repair and hardening migrations in sequence', () => {
   const repairMarker = '-- Security and cleanup repair (202609080001).';
   const hardeningMarker = '-- Connection, query, and RPC hardening (202612010001).';
+  const publicRecipesMarker = '-- Public recipe catalog (202612020001).';
   const repairStart = schema.indexOf(repairMarker);
   const hardeningStart = schema.indexOf(hardeningMarker);
+  const publicRecipesStart = schema.indexOf(publicRecipesMarker);
   assert.ok(repairStart > 0);
   assert.ok(hardeningStart > repairStart);
+  assert.ok(publicRecipesStart > hardeningStart);
   assert.equal(schema.slice(repairStart, repairStart + repair.length), repair);
   assert.equal(schema.slice(repairStart + repair.length, hardeningStart).trim(), '');
-  assert.equal(schema.slice(hardeningStart), hardening);
+  assert.equal(schema.slice(hardeningStart, hardeningStart + hardening.length), hardening);
+  assert.equal(schema.slice(hardeningStart + hardening.length, publicRecipesStart).trim(), '');
+  assert.equal(schema.slice(publicRecipesStart), publicRecipes);
 });
 
 test('202612010001 hardening backfills guest_session_id, locks down RPCs, and executes all RPC contracts cleanly', async () => {
@@ -405,6 +411,55 @@ test('fresh schema.sql bootstrap executes cleanly and passes health check', asyn
     await db.exec('set role service_role');
     const health = await db.query('select public.check_database_health() as result');
     assert.deepEqual(health.rows[0].result, { ok: true, schema_version: '202612010001' });
+  } finally {
+    await db.close();
+  }
+});
+
+// 202612020001 공공 레시피 테이블이 RLS로 잠기고 anon/authenticated 권한이 0개이며 service_role만 UPSERT 가능한지 검증한다.
+test('202612020001 public_recipes enforces RLS, revokes anon/authenticated privileges, and allows service_role UPSERT', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+      grant usage on schema public to anon, authenticated, service_role;
+      alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+      alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;`);
+    await db.exec(executable(baseline));
+    await db.exec(repair);
+    await db.exec(hardening);
+    await db.exec(publicRecipes);
+    await db.exec(publicRecipes); // 멱등 재실행 검증
+
+    for (const role of ['anon', 'authenticated']) {
+      const tablePrivs = await db.query(
+        `select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+          where n.nspname='public' and c.relkind='r'
+            and (not c.relrowsecurity or has_table_privilege($1,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))`,
+        [role]
+      );
+      assert.deepEqual(tablePrivs.rows, []);
+
+      await db.exec(`set role ${role}`);
+      await assert.rejects(db.query('select * from public.public_recipes'), (error) => error.code === '42501');
+      await db.exec('reset role');
+    }
+
+    await db.exec('set role service_role');
+    await db.query(
+      `insert into public.public_recipes (external_id, name, category, cooking_method, cook_time_minutes, steps, nutrition)
+       values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)
+       on conflict (external_id) do update set name = excluded.name, synced_at = now()`,
+      ['mfds-100', '애호박새우젓볶음', '반찬', '볶기', 12, '["1단계","2단계","3단계"]', '{"calories":120}']
+    );
+    await db.query(
+      `insert into public.public_recipes (external_id, name, category, cooking_method, cook_time_minutes, steps, nutrition)
+       values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)
+       on conflict (external_id) do update set name = excluded.name, synced_at = now()`,
+      ['mfds-100', '애호박새우젓볶음(수정)', '반찬', '볶기', 12, '["1단계","2단계","3단계"]', '{"calories":125}']
+    );
+    const rows = await db.query('select external_id, name, nutrition from public.public_recipes');
+    assert.equal(rows.rows.length, 1);
+    assert.equal(rows.rows[0].name, '애호박새우젓볶음(수정)');
   } finally {
     await db.close();
   }

@@ -48,6 +48,7 @@ import {
   normalizePreferences,
   normalizeRecommendation
 } from "./lib/recommend.js";
+import { createPublicRecipeStore } from "./lib/public-data/recipe-store.js";
 import { asObject, clampInt, normalizeShortText } from "./lib/shared.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -98,11 +99,20 @@ const LEGACY_REDIRECTS = new Map([
   ["/register.html", "/me.html#register"]
 ]);
 
-// DB 없이도 처리하는 API
-const STATELESS_API_ROUTES = new Set(["POST /api/recommend", "POST /api/support/chat"]);
+// DB 없이도 처리하는 API (공공 레시피 조회 포함: DATABASE_MODE=none에서도 시드 폴백으로 200 응답)
+const STATELESS_API_ROUTES = new Set([
+  "POST /api/recommend",
+  "POST /api/support/chat",
+  "GET /api/public-data/recipes"
+]);
 
 // 문의 챗봇: Gemini 하네스 + 앱 지식 묶음(서버 시작 시 한 번 생성)
 const chatbot = createChatbotHarness({ knowledge: buildKnowledgePack({ publicDir: PUBLIC_DIR }) });
+// 식약처 공공 레시피 메모리 TTL 캐시 스토어(1시간 TTL로 Supabase 무료 Egress 한도 보호)
+const recipeStore = createPublicRecipeStore({
+  db,
+  storageDisabled: STORAGE_DISABLED
+});
 const rateLimiter = createRateLimiter();
 const adminHandlers = createAdminHandlers({
   db,
@@ -248,7 +258,11 @@ export async function handleRequest(request, response) {
       return;
     }
 
-    // 추천·메뉴 선택·문의 챗봇 라우트
+    // 추천·메뉴 선택·문의 챗봇·공공 레시피 조회 라우트
+    if (request.method === "GET" && url.pathname === "/api/public-data/recipes") {
+      await handlePublicRecipes(request, response, url);
+      return;
+    }
     if (request.method === "POST" && url.pathname === "/api/menu-selections") {
       await handleMenuSelection(request, response);
       return;
@@ -861,6 +875,26 @@ async function handleRecommendationHistory(request, response, url) {
   sendJson(response, 200, history);
 }
 
+/**
+ * 공공 레시피(식약처 COOKRCP01) 카탈로그 검색·필터 API 핸들러.
+ * - DATABASE_MODE=none 환경에서도 메모리 시드 폴백으로 정상 응답한다.
+ */
+async function handlePublicRecipes(_request, response, url) {
+  const query = normalizeShortText(url.searchParams.get("q"), 80);
+  const category = normalizeShortText(url.searchParams.get("category"), 40);
+  const rawMaxCookTime = String(url.searchParams.get("maxCookTimeMinutes") || "").trim();
+  const maxCookTimeMinutes = rawMaxCookTime ? clampInt(rawMaxCookTime, 1, 180, null) : null;
+  const limit = clampInt(url.searchParams.get("limit"), 1, 100, 30);
+
+  const result = await recipeStore.search({
+    query,
+    category,
+    maxCookTimeMinutes,
+    limit
+  });
+  sendJson(response, 200, result);
+}
+
 async function handleRecommend(request, response) {
   // DB를 쓰지 않는 모드에서는 게스트 세션·저장 재료·추천 기록 없이 입력 재료만으로 추천한다.
   // 저장하는 것이 없어 CSRF 토큰도 필요 없다(출처 검사 assertSafeRequestOrigin은 그대로 적용).
@@ -895,11 +929,22 @@ async function handleRecommend(request, response) {
     warning = error.message;
     console.warn("Groq recommendation failed. Using fallback.", error.message);
   }
+  // 메모리 TTL 캐시에서 공공 레시피 목록을 읽어 폴백·정규화 단계에 함께 공급한다.
+  const publicRecipes = await recipeStore.list();
   if (!recommendation) {
-    recommendation = createFallbackRecommendation(recommendationIngredients, preferences, ingredientCheck);
+    recommendation = createFallbackRecommendation(recommendationIngredients, preferences, ingredientCheck, {
+      publicRecipes
+    });
   }
   const recommendationId = randomUUID();
-  const normalizedBase = normalizeRecommendation(recommendation, recommendationIngredients, ingredientCheck, preferences, source);
+  const normalizedBase = normalizeRecommendation(
+    recommendation,
+    recommendationIngredients,
+    ingredientCheck,
+    preferences,
+    source,
+    { publicRecipes }
+  );
   const normalized = {
     ...normalizedBase,
     recipes: normalizedBase.recipes.map((recipe) => ({ ...recipe, id: randomUUID() })),

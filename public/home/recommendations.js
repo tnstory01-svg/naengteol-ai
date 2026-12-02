@@ -14,6 +14,14 @@ import {
   uniqueValues
 } from "../shared/ui-utils.js";
 
+// 공공 API 정제 레시피 출처 메타데이터 (식약처 COOKRCP01 등)
+const PUBLIC_RECIPE_SOURCES = Object.freeze({
+  "mfds-cookrcp01": {
+    label: "식품의약품안전처 조리식품의 레시피 DB",
+    url: "https://www.foodsafetykorea.go.kr/api/openApiInfo.do"
+  }
+});
+
 const SOURCE_LABELS = Object.freeze({
   groq: "Groq 털기",
   openai: "OpenAI 털기",
@@ -82,6 +90,7 @@ export function renderRecipes(context, recipes, recommendationId) {
     const requiredIngredients = normalizeIngredientEntries(recipe.requiredIngredients);
     const optionalIngredients = normalizeIngredientEntries(recipe.optionalIngredients);
     const sourceLinks = renderSourceLinks(recipe.sourceRefs);
+    const nutritionLine = formatNutritionSummary(recipe.nutrition);
     const costNote = recipe.costEstimateNote || "가격은 1인분 예시이며 실제 구매가·사용량·배달비에 따라 달라집니다.";
 
     article.innerHTML = `
@@ -92,6 +101,7 @@ export function renderRecipes(context, recipes, recommendationId) {
             <span class="tag">약 ${recipe.cookTimeMinutes}분</span>
             <span class="tag">${difficultyLabel(recipe.difficulty)}</span>
             <span class="tag money">${formatKrw(recipe.estimatedSavings)} 절약</span>
+            ${nutritionLine ? `<span class="tag">${escapeHtml(nutritionLine)}</span>` : ""}
           </div>
         </div>
       </div>
@@ -223,12 +233,33 @@ export function formatIngredientAmount(item) {
 }
 
 /**
+ * 공공 레시피 영양성분(열량·단백질·나트륨)을 짧은 배지 문구로 포맷한다.
+ */
+export function formatNutritionSummary(nutrition) {
+  if (!nutrition || typeof nutrition !== "object") {
+    return "";
+  }
+  const kcal = Number(nutrition.caloriesKcal);
+  if (!Number.isFinite(kcal) || kcal <= 0) {
+    return "";
+  }
+  const parts = [`${Math.round(kcal)}kcal`];
+  if (Number.isFinite(Number(nutrition.proteinG)) && Number(nutrition.proteinG) > 0) {
+    parts.push(`단백질 ${Number(nutrition.proteinG)}g`);
+  }
+  if (Number.isFinite(Number(nutrition.sodiumMg)) && Number(nutrition.sodiumMg) > 0) {
+    parts.push(`나트륨 ${Math.round(Number(nutrition.sodiumMg))}mg`);
+  }
+  return parts.join(" · ");
+}
+
+/**
  * 레시피 출처 식별자 목록을 안전한 외부 참고 링크 HTML로 변환한다.
  */
 export function renderSourceLinks(refs) {
   return uniqueValues(Array.isArray(refs) ? refs : [])
     .map((ref) => {
-      const source = FOOD_CATALOG_SOURCES[ref];
+      const source = FOOD_CATALOG_SOURCES[ref] || PUBLIC_RECIPE_SOURCES[ref];
       return source
         ? `<a href="${escapeAttr(source.url)}" target="_blank" rel="noreferrer">${escapeHtml(source.label)}</a>`
         : "";
