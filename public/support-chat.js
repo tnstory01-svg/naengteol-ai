@@ -13,7 +13,7 @@ export function initChatPanel({ form, input, messages, promptButtons = [] }) {
   appendChatMessage(
     messages,
     "bot",
-    "냉장고 털기, 재료 저장, 로그인, 장바구니, 메모, 놀곳추천, 꿀팁에 대해 물어보세요."
+    "냉장고 털기, 재료 저장, 로그인, 장바구니, 메모, 요리 꿀팁에 대해 물어보세요."
   );
 
   form.addEventListener("submit", async (event) => {

@@ -1,4 +1,4 @@
-// 생활도구 화면: 장바구니 · 메모 · 놀곳추천 · 꿀팁 · 문의 챗봇
+// 생활도구 화면: 장바구니 · 메모 · 요리 꿀팁 · 문의 챗봇
 //
 // [복구 배경]
 // 2026-07-11 커밋(fe62b86)에서 이 파일을 장바구니 입력칸과 단순 메모만 남기고 다시 썼다.
@@ -6,8 +6,9 @@
 //   - 문의 챗봇, 모든 화면의 "문의" 위젯         → support-chat.js로 복구
 //   - 자취 필수품 체크리스트 100개 + 쇼핑몰 링크   → shopping-catalog.js로 복구
 //   - 메모 수정 · 고정 · 검색                     → 이 파일에서 복구
-//   - 놀곳추천(places.js), 꿀팁(tips.js)          → 파일은 남아 있었으나 연결이 끊겨 있었음, 탭으로 다시 연결
-// 서버는 예전 주소(/places.html 등)를 /tools.html#places 등으로 보내는데
+//   - 꿀팁(tips.js)                               → 파일은 남아 있었으나 연결이 끊겨 있었음, 탭으로 다시 연결
+// 2026-12: 놀곳추천은 기능에서 빼고, 꿀팁은 요리 관련 팁만 남겼다.
+// 서버는 예전 주소(/tips.html 등)를 /tools.html#tips 등으로 보내는데
 // 이 화면에 해당 칸이 없어 빈 화면처럼 보였다. 이제 각 주소가 해당 탭을 연다.
 //
 // 저장 위치: 모두 이 브라우저(localStorage). 서버로 보내지 않는다.
@@ -24,7 +25,7 @@ const STORAGE = {
   legacyNotes: "fridge_ingredients_notes",
   legacyBasket: "fridge_ingredients_basket"
 };
-const TABS = ["shopping", "notes", "places", "tips", "chatbot"];
+const TABS = ["shopping", "notes", "tips", "chatbot"];
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -52,8 +53,8 @@ initSupportWidget();
 
 /* ───────────── 탭 ───────────── */
 
-// 주소의 #shopping, #notes, #places, #tips, #chatbot 으로 탭을 고른다.
-// 서버의 예전 주소 리다이렉트(/places.html → /tools.html#places)와 그대로 맞물린다.
+// 주소의 #shopping, #notes, #tips, #chatbot 으로 탭을 고른다. 없는 값(예전 #places 포함)은 장바구니 탭을 연다.
+// 서버의 예전 주소 리다이렉트(/tips.html → /tools.html#tips)와 그대로 맞물린다.
 function initTabs() {
   const links = [...document.querySelectorAll("[data-tool-tab]")];
   const tabBar = document.querySelector(".tool-tabs");

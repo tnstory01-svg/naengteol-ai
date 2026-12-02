@@ -97,7 +97,7 @@ for (const viewport of [{ width: 360, height: 800 }, { width: 390, height: 844 }
     await expect(page.locator("#noteList")).toContainText("이번 주 장보기");
     await page.locator("[data-tool-tab=shopping]").click();
     await expect(page.locator("#shoppingList")).toContainText("달걀");
-    for (const tab of ["shopping", "notes", "places", "tips", "chatbot"]) {
+    for (const tab of ["shopping", "notes", "tips", "chatbot"]) {
       await page.locator(`[data-tool-tab=${tab}]`).click();
       await expect(page.locator(`#${tab}`)).toBeVisible();
       const layout = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, content: document.documentElement.scrollWidth }));

@@ -88,7 +88,7 @@ Set `DATABASE_MODE=supabase` explicitly to use Supabase again.
 Set `GEMINI_API_KEY` (server-side only) to answer with `gemini-4-hydrogen`.
 The harness in `lib/chatbot/` follows "max context, minimal response":
 the full app knowledge pack (ingredient guide, recipes, safety sources, shopping
-checklist, places, tips) is sent as a fixed system instruction so Gemini's
+checklist, cooking tips) is sent as a fixed system instruction so Gemini's
 implicit cache can reuse it, plus up to 20 recent chat messages; answers are
 limited to 1–3 sentences with `thinkingLevel=low`. Without a key, or if Gemini
 fails, the chatbot falls back to built-in keyword answers.

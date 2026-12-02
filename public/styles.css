@@ -223,8 +223,7 @@ h3 {
 }
 
 .auth-page-layout,
-.tips-layout,
-.places-layout {
+.tips-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(300px, 0.54fr);
   gap: 20px;
@@ -236,18 +235,12 @@ h3 {
   grid-template-columns: minmax(260px, 0.48fr) minmax(0, 1.4fr);
 }
 
-.places-layout {
-  grid-template-columns: minmax(280px, 0.72fr) minmax(0, 1.28fr);
-}
-
 .tool-panel,
 .tool-side-panel,
 .auth-page-panel,
 .auth-side-panel,
 .tips-control-panel,
-.tips-results-section,
-.places-picker-panel,
-.places-results-section {
+.tips-results-section {
   min-width: 0;
 }
 
@@ -988,87 +981,6 @@ button:focus-visible {
   text-decoration: none;
 }
 
-.place-selector-shell {
-  display: grid;
-  gap: 14px;
-  margin-top: 16px;
-}
-
-.place-selector-column {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-
-.place-filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 14px 0;
-}
-
-.place-filter {
-  min-height: 38px;
-  padding: 0 12px;
-  font-size: 0.84rem;
-}
-
-.place-filter.active {
-  border-color: rgba(33, 110, 78, 0.4);
-  background: rgba(33, 110, 78, 0.1);
-  color: var(--green-strong);
-}
-
-.place-card-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.place-card {
-  display: grid;
-  gap: 10px;
-  align-content: start;
-  min-width: 0;
-  padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: var(--shadow);
-}
-
-.place-card-topline,
-.place-meta-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.place-card h3 {
-  margin-bottom: 0;
-}
-
-.place-card p {
-  margin-bottom: 0;
-  color: var(--muted);
-  line-height: 1.55;
-}
-
-.place-meta-row span {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  padding: 4px 8px;
-  border: 1px solid rgba(65, 105, 168, 0.2);
-  border-radius: 999px;
-  background: rgba(65, 105, 168, 0.08);
-  color: var(--blue);
-  font-size: 0.78rem;
-  font-weight: 900;
-}
-
 .admin-summary {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -1238,46 +1150,6 @@ dd {
 .priority-box {
   display: grid;
   gap: 10px;
-}
-
-.style-control-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr 0.7fr;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.style-result {
-  display: grid;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-strong);
-}
-
-.style-result-topline {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.style-result-topline div {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-
-.style-result-topline strong {
-  overflow-wrap: anywhere;
-}
-
-.style-result-topline p,
-.style-tip-list {
-  margin-bottom: 0;
-  color: var(--muted);
-  line-height: 1.55;
 }
 
 .chip-row {
@@ -1477,8 +1349,7 @@ dd {
   .history-panel,
   .recipe-grid,
   .form-grid,
-  .pantry-form,
-  .style-control-grid {
+  .pantry-form {
     grid-column: 1 / -1;
     grid-template-columns: 1fr;
   }
@@ -1486,12 +1357,10 @@ dd {
   .tool-layout,
   .auth-page-layout,
   .tips-layout,
-  .places-layout,
   .shopping-layout,
   .shopping-item-grid,
   .chat-input-row,
-  .tips-grid,
-  .place-card-grid {
+  .tips-grid {
     grid-template-columns: 1fr;
   }
 
@@ -1551,10 +1420,6 @@ dd {
   .shopping-category-toggle,
   .shopping-group-toggle {
     align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .style-result-topline {
     flex-direction: column;
   }
 
@@ -1785,7 +1650,6 @@ button, .primary-button, .secondary-button, .link-button, input, select { min-he
 .tool-tab-intro p { margin: .25rem 0 0; }
 .tool-tab-panel .section-heading h3 { margin: 1rem 0 .5rem; }
 .tool-tab-panel .tool-layout,
-.tool-tab-panel .places-layout,
 .tool-tab-panel .tips-layout { margin: 0; padding: 0; }
 
 /* 목록 행: 이름 + 쇼핑몰 링크 + 버튼이 좁은 화면에서도 넘치지 않게 줄바꿈 */

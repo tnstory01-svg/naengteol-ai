@@ -91,7 +91,7 @@ const LEGACY_REDIRECTS = new Map([
   ["/index.html", "/"],
   ["/shopping.html", "/tools.html#shopping"],
   ["/notes.html", "/tools.html#notes"],
-  ["/places.html", "/tools.html#places"],
+  ["/places.html", "/tools.html"],
   ["/tips.html", "/tools.html#tips"],
   ["/chatbot.html", "/tools.html#chatbot"],
   ["/login.html", "/me.html#login"],

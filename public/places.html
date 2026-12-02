@@ -3,18 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <!-- [수정] 이 기능은 생활도구(tools.html)의 탭으로 옮겨졌다.
-       server.js는 이 주소를 /tools.html#places 로 리다이렉트하지만, Vercel·GitHub Pages는 public/ 파일을
-       서버를 거치지 않고 바로 내보내서 예전 페이지가 그대로 열렸다. 예전 페이지는 바뀐 tools.js와
-       맞지 않아 작동하지 않았으므로(chatbot·shopping·notes), 정적 배포에서도 같은 탭으로 보낸다. -->
-  <meta http-equiv="refresh" content="0; url=./tools.html#places">
-  <link rel="canonical" href="./tools.html#places">
-  <title>놀곳추천 | 냉털</title>
+  <!-- 놀곳추천은 2026-12에 기능에서 뺐다. 예전 주소로 들어온 사용자는 생활도구로 보낸다.
+       server.js도 이 주소를 /tools.html로 리다이렉트하지만, Vercel·GitHub Pages처럼 public/ 파일을
+       바로 내보내는 정적 배포를 위해 이 파일을 남겨 둔다. -->
+  <meta http-equiv="refresh" content="0; url=./tools.html">
+  <link rel="canonical" href="./tools.html">
+  <title>생활도구 | 냉털</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <main class="app-shell hub-shell">
-    <p>놀곳추천 기능은 생활도구로 옮겨졌습니다. <a href="./tools.html#places">놀곳추천 열기</a></p>
+    <p>놀곳추천 기능은 종료되었습니다. <a href="./tools.html">생활도구 열기</a></p>
   </main>
 </body>
 </html>

@@ -15,19 +15,17 @@
       <a class="nav-link" data-tab="me" href="./me.html">내 정보</a>
     </nav>
   </header>
-  <!-- [복구] 2026-07-11(fe62b86) 개편 때 장바구니·메모만 남고 놀곳추천·꿀팁·문의 챗봇이 빠졌다.
-       서버는 /places.html 등을 이 페이지의 #places 등으로 보내지만 해당 칸이 없어 기능이 사라진 상태였다.
-       다섯 기능을 탭으로 다시 넣는다. 탭 전환은 tools.js(initTabs)가 주소의 # 값으로 처리한다. -->
+  <!-- 생활도구 탭: 장바구니 · 메모 · 요리 꿀팁 · 문의. 탭 전환은 tools.js(initTabs)가 주소의 # 값으로 처리한다.
+       놀곳추천은 2026-12에 기능에서 뺐다. 예전 주소 /places.html은 이 페이지 기본 탭으로 보낸다. -->
   <main class="app-shell hub-shell">
     <h1>생활도구</h1>
-    <p class="lead-copy">장보기, 메모, 놀곳, 자취 꿀팁, 문의를 한곳에서. 장바구니와 메모는 이 브라우저에만 저장됩니다.</p>
+    <p class="lead-copy">장보기, 메모, 요리 꿀팁, 문의를 한곳에서. 장바구니와 메모는 이 브라우저에만 저장됩니다.</p>
     <p id="toolsStatus" class="status-message" role="status" aria-live="polite"></p>
 
     <nav class="tool-tabs" role="tablist" aria-label="생활도구 기능">
       <a id="tab-shopping" class="tool-tab" href="#shopping" role="tab" aria-controls="shopping" data-tool-tab="shopping">장바구니</a>
       <a id="tab-notes" class="tool-tab" href="#notes" role="tab" aria-controls="notes" data-tool-tab="notes">메모</a>
-      <a id="tab-places" class="tool-tab" href="#places" role="tab" aria-controls="places" data-tool-tab="places">놀곳추천</a>
-      <a id="tab-tips" class="tool-tab" href="#tips" role="tab" aria-controls="tips" data-tool-tab="tips">꿀팁</a>
+      <a id="tab-tips" class="tool-tab" href="#tips" role="tab" aria-controls="tips" data-tool-tab="tips">요리 꿀팁</a>
       <a id="tab-chatbot" class="tool-tab" href="#chatbot" role="tab" aria-controls="chatbot" data-tool-tab="chatbot">문의</a>
     </nav>
 
@@ -107,338 +105,263 @@
       </div>
     </section>
 
-    <section id="places" class="tool-tab-panel" role="tabpanel" aria-labelledby="tab-places" tabindex="-1">
-      <div class="tool-tab-intro">
-        <h2>놀곳추천</h2>
-        <p class="muted-copy">사는 지역을 고르면 가까운 랜드마크, 역사 유적지, 산책 명소를 바로 확인합니다.</p>
-      </div>
-      <div class="places-layout">
-      <section class="panel places-picker-panel" aria-labelledby="placePickerTitle">
-        <div class="section-heading">
-          <p class="eyebrow">Top Down</p>
-          <h2 id="placePickerTitle">사는 지역 선택</h2>
-        </div>
-
-        <label>
-          전국 검색
-          <input id="placeSearch" type="search" autocomplete="off" placeholder="예: 경복궁, 바다, 야경, 서원, 시장" />
-        </label>
-
-        <div class="place-selector-shell">
-          <div class="place-selector-column">
-            <span class="column-label">행정 구분</span>
-            <div id="placeTypeList" class="category-button-list"></div>
-          </div>
-          <div class="place-selector-column">
-            <span class="column-label">시·도</span>
-            <div id="placeRegionList" class="category-button-list"></div>
-          </div>
-          <div class="place-selector-column">
-            <span class="column-label">생활권·시군구</span>
-            <div id="placeAreaList" class="category-button-list"></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="places-results-section" aria-labelledby="placeResultsTitle">
-        <div class="section-heading">
-          <p class="eyebrow">Results</p>
-          <h2 id="placeResultsTitle">가볼 만한 곳</h2>
-        </div>
-
-        <div id="placeSummary" class="selected-summary"></div>
-
-        <div class="place-filter-row" aria-label="place filters">
-          <button type="button" class="secondary-button place-filter active" data-place-filter="all">전체</button>
-          <button type="button" class="secondary-button place-filter" data-place-filter="역사">역사</button>
-          <button type="button" class="secondary-button place-filter" data-place-filter="랜드마크">랜드마크</button>
-          <button type="button" class="secondary-button place-filter" data-place-filter="자연">자연</button>
-          <button type="button" class="secondary-button place-filter" data-place-filter="거리·시장">거리·시장</button>
-          <button type="button" class="secondary-button place-filter" data-place-filter="문화">문화</button>
-        </div>
-
-        <div class="metric-block compact-metric">
-          <span class="metric-label">표시 중</span>
-          <strong id="placeCount">0곳</strong>
-        </div>
-
-        <div id="placeEmpty" class="message hidden">조건에 맞는 장소가 없습니다.</div>
-        <div id="placeCardGrid" class="place-card-grid"></div>
-      </section>
-    
-      </div>
-    </section>
-
     <section id="tips" class="tool-tab-panel" role="tabpanel" aria-labelledby="tab-tips" tabindex="-1">
       <div class="tool-tab-intro">
-        <h2>꿀팁</h2>
-        <p class="muted-copy">자취 계약, 이사, 공과금, 생활 관리에 필요한 서류와 체크포인트를 빠르게 찾습니다.</p>
+        <h2>요리 꿀팁</h2>
+        <p class="muted-copy">재료 손질, 보관, 조리, 간 맞추기, 식품 안전까지 자취 요리에 바로 쓰는 팁만 모았습니다.</p>
       </div>
       <div class="tips-layout">
       <section class="panel tips-control-panel" aria-labelledby="tipsSearchTitle">
         <div class="section-heading">
           <p class="eyebrow">Search</p>
-          <h2 id="tipsSearchTitle">서류와 꿀팁 찾기</h2>
+          <h2 id="tipsSearchTitle">요리 꿀팁 찾기</h2>
         </div>
 
         <label>
           검색어
-          <input id="tipSearch" type="search" autocomplete="off" placeholder="예: 전입신고, 보증금, 관리비, 곰팡이" />
+          <input id="tipSearch" type="search" autocomplete="off" placeholder="예: 해동, 소분, 양파, 면수, 간 맞추기" />
         </label>
 
         <div class="tip-filter-row" aria-label="tip filters">
           <button type="button" class="secondary-button tip-filter active" data-tip-filter="all">전체</button>
-          <button type="button" class="secondary-button tip-filter" data-tip-filter="documents">서류</button>
-          <button type="button" class="secondary-button tip-filter" data-tip-filter="contract">계약</button>
-          <button type="button" class="secondary-button tip-filter" data-tip-filter="moving">이사</button>
-          <button type="button" class="secondary-button tip-filter" data-tip-filter="money">비용</button>
-          <button type="button" class="secondary-button tip-filter" data-tip-filter="home">생활</button>
-          <button type="button" class="secondary-button tip-filter" data-tip-filter="weather">날씨</button>
-          <button type="button" class="secondary-button tip-filter" data-tip-filter="clothes">옷</button>
-          <button type="button" class="secondary-button tip-filter" data-tip-filter="health">건강</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="prep">손질</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="storage">보관</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="cooking">조리</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="seasoning">양념</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="safety">안전</button>
+          <button type="button" class="secondary-button tip-filter" data-tip-filter="saving">절약</button>
         </div>
 
         <div class="metric-block compact-metric">
           <span class="metric-label">검색 결과</span>
           <strong id="tipCount">0개</strong>
         </div>
-        <p class="muted-copy">서류, 의료, 비용 정보는 지역과 시점에 따라 달라질 수 있으니 최종 선택 전 공식 사이트에서 확인하세요.</p>
+        <p class="muted-copy">보관 기간과 익힘 온도는 일반 기준입니다. 포장지 표시가 있으면 표시를 먼저 따르고, 냄새·색·끈적임이 이상하면 버리세요.</p>
       </section>
 
       <section class="tips-results-section" aria-labelledby="tipsResultTitle">
         <div class="section-heading">
-          <p class="eyebrow">Checklist</p>
-          <h2 id="tipsResultTitle">자취생 필수 정보</h2>
+          <p class="eyebrow">Kitchen</p>
+          <h2 id="tipsResultTitle">자취 요리 기본기</h2>
         </div>
 
         <div id="tipsEmpty" class="message hidden">검색 조건에 맞는 꿀팁이 없습니다.</div>
 
         <div class="tips-grid">
           <article
-            class="tip-card wide-tip-card"
+            class="tip-card"
             data-tip-card
-            data-tip-category="weather"
-            data-tip-keywords="날씨 계절 옷 추천 기온 비 눈 바람 겉옷 자취생 외출"
+            data-tip-category="prep"
+            data-tip-keywords="손질 양파 마늘 대파 다지기 냉동 미리 손질 눈물"
           >
-            <span class="tip-category">날씨</span>
-            <h3>날씨·계절 옷 추천</h3>
-            <p>계절, 날씨, 기온을 고르면 자취생 외출에 맞는 옷과 준비물을 바로 정리합니다.</p>
-
-            <div class="style-control-grid">
-              <label>
-                계절
-                <select id="seasonSelect" name="season">
-                  <option value="auto">현재 계절 자동</option>
-                  <option value="spring">봄</option>
-                  <option value="summer">여름</option>
-                  <option value="autumn">가을</option>
-                  <option value="winter">겨울</option>
-                </select>
-              </label>
-
-              <label>
-                날씨
-                <select id="weatherSelect" name="weather">
-                  <option value="sunny">맑음</option>
-                  <option value="cloudy">흐림</option>
-                  <option value="rain">비</option>
-                  <option value="wind">바람</option>
-                  <option value="snow">눈</option>
-                </select>
-              </label>
-
-              <label>
-                기온
-                <input id="temperatureInput" name="temperature" type="text" inputmode="numeric" pattern="-?[0-9]*" value="22" />
-              </label>
-            </div>
-
-            <div id="styleRecommendation" class="style-result" aria-live="polite"></div>
-          </article>
-
-          <article
-            class="tip-card wide-tip-card"
-            data-tip-card
-            data-tip-category="clothes"
-            data-tip-keywords="옷 저렴하게 사는 법 기본템 중고 시즌오프 이월상품 세탁 관리 자취생"
-          >
-            <span class="tip-category">옷</span>
-            <h3>자취생 옷 저렴하게 사는 법</h3>
-            <p>옷값은 한 번에 많이 줄이기보다, 필요한 수량과 관리 루틴을 잡아 매달 새는 돈을 막는 쪽이 오래 갑니다.</p>
+            <span class="tip-category">손질</span>
+            <h3>양파·마늘·대파 한 번에 손질</h3>
+            <p>자주 쓰는 향신 채소는 장 본 날 한 번에 손질해 두면 평일 요리 시간이 크게 줄어듭니다.</p>
             <ul class="tip-list">
-              <li><strong>기본템부터 7일치만 맞추기:</strong> 상의 4개, 하의 2개, 겉옷 1개처럼 세탁 주기에 맞춰 필요한 수량을 먼저 정합니다.</li>
-              <li><strong>시즌오프·이월상품 먼저 보기:</strong> 무지 티, 셔츠, 청바지, 니트처럼 유행을 덜 타는 옷은 시즌 끝 세일이 유리합니다.</li>
-              <li><strong>중고는 상태 비용까지 계산:</strong> 목 늘어남, 보풀, 오염, 수선비, 세탁비를 더해도 새 상품보다 싼지 비교합니다.</li>
-              <li><strong>오래 입는 관리가 제일 싸다:</strong> 니트 보풀 제거, 흰옷 분리 세탁, 옷걸이 보관만 지켜도 교체 주기가 늦어집니다.</li>
+              <li><strong>양파:</strong> 냉장고에 잠깐 넣어 차갑게 한 뒤 잘 드는 칼로 썰면 눈이 덜 맵습니다.</li>
+              <li><strong>마늘:</strong> 다진 마늘은 얼음틀이나 지퍼백에 납작하게 얼려 한 칸씩 꺼내 씁니다.</li>
+              <li><strong>대파:</strong> 흰 부분과 초록 부분을 나눠 썰어 냉동하면 국·볶음에 바로 넣을 수 있습니다.</li>
             </ul>
           </article>
 
           <article
             class="tip-card"
             data-tip-card
-            data-tip-category="health"
-            data-tip-keywords="건강 아플때 자취생 응급 119 고열 탈수 흉통 호흡곤란"
+            data-tip-category="prep cooking"
+            data-tip-keywords="칼질 도마 크기 고르게 익히기 미끄럼 행주 썰기"
           >
-            <span class="tip-category">건강</span>
-            <h3>아플 때 첫 판단 루틴</h3>
-            <p>혼자 살 때는 참는 시간이 길어지기 쉬우니, 증상을 기록하고 위험 신호를 먼저 걸러냅니다.</p>
+            <span class="tip-category">손질 · 조리</span>
+            <h3>크기를 맞추면 고르게 익는다</h3>
+            <p>같은 요리 안의 재료 크기가 제각각이면 어떤 건 타고 어떤 건 덜 익습니다.</p>
             <ul class="tip-list">
-              <li>체온, 증상 시작 시간, 먹은 약, 물·식사량을 메모해두면 병원이나 약국에서 설명이 빨라집니다.</li>
-              <li>호흡곤란, 의식 저하, 심한 흉통, 마비, 심한 탈수, 버티기 어려운 고열은 비용보다 안전을 우선해 119에 연락합니다.</li>
-              <li>응급은 아니지만 하루 이상 일상생활이 힘들면 동네 의원이나 약국 상담을 먼저 잡아 악화를 막습니다.</li>
+              <li>단단한 재료(감자·당근)는 얇게, 금방 익는 재료(애호박·버섯)는 조금 두껍게 썹니다.</li>
+              <li>도마가 미끄러지면 아래에 젖은 행주나 키친타월을 깔고, 재료를 잡는 손은 손끝을 안으로 말아 둡니다.</li>
+              <li>익는 데 오래 걸리는 재료부터 순서대로 팬에 넣습니다.</li>
+            </ul>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="cooking"
+            data-tip-keywords="팬 예열 볶음 굽기 고기 물기 기름 센불 한꺼번에"
+          >
+            <span class="tip-category">조리</span>
+            <h3>팬은 충분히 달군 뒤 넣기</h3>
+            <p>볶음과 구이가 질척해지는 가장 흔한 이유는 팬 온도가 낮거나 재료를 한꺼번에 넣었기 때문입니다.</p>
+            <ul class="tip-list">
+              <li>팬을 먼저 달구고 기름을 두른 뒤, 기름이 퍼지면 재료를 넣습니다.</li>
+              <li>고기·두부는 키친타월로 겉의 물기를 닦아야 겉면이 노릇하게 익습니다.</li>
+              <li>재료가 팬 바닥을 꽉 채우면 온도가 떨어지니 두 번에 나눠 굽습니다.</li>
+            </ul>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="cooking"
+            data-tip-keywords="파스타 면 삶기 면수 소금 소스 국수 스파게티"
+          >
+            <span class="tip-category">조리</span>
+            <h3>면 요리는 면수까지 쓰기</h3>
+            <p>면은 끓는 물에 넣고, 소스와 만나는 마지막 1분을 팬에서 마무리하면 맛이 잘 붙습니다.</p>
+            <ul class="tip-list">
+              <li>물을 넉넉히 팔팔 끓인 뒤 면을 넣고, 처음 1분은 저어 면끼리 붙지 않게 합니다.</li>
+              <li>포장에 적힌 시간보다 1분쯤 덜 삶고 소스 팬으로 옮겨 마저 익힙니다.</li>
+              <li>면 삶은 물을 한 컵 남겨 두었다가 소스가 뻑뻑하면 조금씩 넣습니다. 소스를 쓸 면은 헹구지 않습니다.</li>
             </ul>
             <div class="tip-link-row">
-              <a href="https://www.e-gen.or.kr/egen/first_aid.do?contentsno=12" target="_blank" rel="noreferrer">E-Gen 응급처치</a>
+              <a href="https://www.barilla.com/en-us/help-with/pasta-kitchen-tips/how-to-cook-pasta" target="_blank" rel="noreferrer">Barilla 파스타 조리 안내</a>
             </div>
           </article>
 
           <article
             class="tip-card"
             data-tip-card
-            data-tip-category="health"
-            data-tip-keywords="건강 병원 약국 야간 주말 공휴일 경제적 진료 응급실 의원"
+            data-tip-category="seasoning"
+            data-tip-keywords="간 맞추기 싱거움 짠맛 소금 간장 마지막 조금씩 맛보기"
           >
-            <span class="tip-category">건강</span>
-            <h3>돈 아끼는 진료 동선</h3>
-            <p>응급 상황이 아니라면 가까운 의원과 약국을 먼저 확인하는 편이 대기와 비용 부담을 줄이기 쉽습니다.</p>
+            <span class="tip-category">양념</span>
+            <h3>간은 마지막에, 조금씩</h3>
+            <p>국물과 소스는 졸아들수록 짜지므로 처음부터 간을 다 맞추면 완성 때 짜지기 쉽습니다.</p>
             <ul class="tip-list">
-              <li>야간·주말에는 E-Gen에서 문 연 병원·약국을 찾고, 방문 전 전화로 진료 가능 여부를 확인합니다.</li>
-              <li>응급실은 꼭 필요한 상황에 쓰고, 가벼운 감기·장염·피부 증상은 운영 중인 의원을 먼저 찾습니다.</li>
-              <li>비급여 검사나 치료를 권유받으면 바로 결제하기 전에 심평원 비급여 진료비 정보를 비교합니다.</li>
+              <li>처음에는 레시피 양의 70~80%만 넣고, 불을 끄기 직전에 맛을 보며 더합니다.</li>
+              <li>너무 짜졌다면 물이나 육수, 건더기 재료를 더해 전체 양을 늘리는 방법이 가장 확실합니다.</li>
+              <li>싱거운데 소금을 더 넣기 싫다면 식초나 레몬즙을 몇 방울 넣으면 맛이 또렷해집니다.</li>
+            </ul>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="seasoning saving"
+            data-tip-keywords="기본 양념 간장 고추장 설탕 참기름 식용유 소금 다진마늘 장보기 첫 자취"
+          >
+            <span class="tip-category">양념 · 절약</span>
+            <h3>처음 갖출 기본 양념</h3>
+            <p>양념을 한꺼번에 많이 사면 다 쓰기 전에 맛이 변하니, 조합이 넓은 것부터 작은 용량으로 시작합니다.</p>
+            <ul class="tip-list">
+              <li>간장, 소금, 설탕, 식용유, 참기름, 고추장만 있어도 볶음·조림·덮밥 대부분을 만들 수 있습니다.</li>
+              <li><strong>간장 양념:</strong> 간장·설탕·다진 마늘·참기름 조합은 불고기, 볶음, 조림에 두루 씁니다.</li>
+              <li>고추장·된장·소스류는 개봉 후 냉장 보관 표시가 있는지 확인하고 뚜껑에 개봉 날짜를 적어 둡니다.</li>
+            </ul>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="storage saving"
+            data-tip-keywords="냉동 소분 밥 고기 지퍼백 날짜 납작하게 1인분"
+          >
+            <span class="tip-category">보관 · 절약</span>
+            <h3>1인분씩 납작하게 냉동</h3>
+            <p>혼자 먹는 양에 맞춰 나눠 얼려 두면 버리는 재료와 해동 시간이 함께 줄어듭니다.</p>
+            <ul class="tip-list">
+              <li>밥은 갓 지었을 때 1공기씩 용기나 랩에 담아 한 김 식힌 뒤 냉동합니다.</li>
+              <li>고기·생선은 1회분씩 지퍼백에 넣어 공기를 빼고 납작하게 펴면 빨리 얼고 빨리 녹습니다.</li>
+              <li>봉투에 재료 이름과 냉동한 날짜를 적고, 먼저 얼린 것부터 꺼내 씁니다.</li>
+            </ul>
+          </article>
+
+          <article
+            class="tip-card"
+            data-tip-card
+            data-tip-category="storage safety"
+            data-tip-keywords="해동 냉장 해동 전자레인지 찬물 실온 해동 고기 닭"
+          >
+            <span class="tip-category">보관 · 안전</span>
+            <h3>해동은 냉장고에서</h3>
+            <p>실온에 꺼내 두면 겉은 세균이 늘기 쉬운 온도가 되는데 속은 아직 얼어 있을 수 있습니다.</p>
+            <ul class="tip-list">
+              <li>가장 안전한 방법은 전날 밤 냉장실로 옮겨 천천히 녹이는 것입니다.</li>
+              <li>급할 때는 밀봉한 채 찬물에 담그고 30분마다 물을 갈거나, 전자레인지 해동 후 바로 조리합니다.</li>
+              <li>찬물이나 전자레인지로 녹인 고기는 다시 냉장해 두지 말고 그날 바로 익힙니다.</li>
             </ul>
             <div class="tip-link-row">
-              <a href="https://www.e-gen.or.kr/egen/egenmain.do?emergencyViewYn=N&holidayViewYn=N" target="_blank" rel="noreferrer">E-Gen 병원·약국</a>
-              <a href="https://www.hira.or.kr/main.do" target="_blank" rel="noreferrer">심평원</a>
+              <a href="https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts" target="_blank" rel="noreferrer">FoodSafety.gov 보관표</a>
             </div>
           </article>
 
           <article
             class="tip-card"
             data-tip-card
-            data-tip-category="health"
-            data-tip-keywords="건강 상비약 체온계 자취방 키트 감기 장염 약사 수분"
+            data-tip-category="storage"
+            data-tip-keywords="채소 보관 감자 양파 잎채소 키친타월 싹 초록 상추 시금치"
           >
-            <span class="tip-category">건강</span>
-            <h3>자취방 아플 때 키트</h3>
-            <p>아픈 뒤에 사러 나가면 더 힘드니, 작은 박스 하나에 기본품을 모아두면 생활비와 체력을 같이 아낄 수 있습니다.</p>
+            <span class="tip-category">보관</span>
+            <h3>채소별 보관 자리</h3>
+            <p>채소마다 좋아하는 온도와 습도가 달라서 모두 냉장고에 넣는다고 오래가지 않습니다.</p>
             <ul class="tip-list">
-              <li>체온계, 마스크, 손소독제, 밴드, 소독용품, 죽·이온음료처럼 바로 필요한 것만 작게 준비합니다.</li>
-              <li>상비약은 본인 질환, 알레르기, 복용 중인 약과 충돌할 수 있으니 약사에게 먼저 확인하고 최소량만 둡니다.</li>
-              <li>유통기한은 휴대폰 캘린더에 넣어두고, 버릴 약은 약국 폐의약품 수거함을 이용합니다.</li>
+              <li>감자·양파는 서늘하고 어두운 곳에 서로 떨어뜨려 두고, 양파는 통풍이 되게 보관합니다.</li>
+              <li>감자에 싹이 나거나 껍질이 초록색으로 변했다면 그 부분을 넉넉히 도려내고, 많이 변했으면 버립니다.</li>
+              <li>상추·시금치 같은 잎채소는 물기를 닦고 키친타월로 감싸 밀폐 용기에 넣어 냉장합니다.</li>
             </ul>
           </article>
 
           <article
             class="tip-card"
             data-tip-card
-            data-tip-category="health"
-            data-tip-keywords="건강 의료비 영수증 진료비 약제비 본인부담상한제 환급 국민건강보험"
+            data-tip-category="storage safety"
+            data-tip-keywords="남은 음식 2시간 냉장 식히기 얕은 용기 3~4일 데우기 재가열"
           >
-            <span class="tip-category">건강</span>
-            <h3>병원비 기록과 환급 체크</h3>
-            <p>큰 병원비가 생겼을 때는 영수증과 진료비 세부내역서를 모아두는 것만으로도 나중에 확인할 길이 열립니다.</p>
+            <span class="tip-category">보관 · 안전</span>
+            <h3>남은 음식은 2시간 안에 냉장</h3>
+            <p>조리한 음식을 상온에 오래 두면 다시 데워도 없어지지 않는 독소가 생길 수 있습니다.</p>
             <ul class="tip-list">
-              <li>진료비 영수증, 약제비 영수증, 진료비 세부내역서는 사진과 파일로 함께 보관합니다.</li>
-              <li>비급여 항목이 컸다면 심평원 비급여 정보와 진료비 확인 서비스를 살펴봅니다.</li>
-              <li>연간 의료비 부담이 커졌다면 국민건강보험의 본인부담상한제와 재난적의료비 지원 여부를 확인합니다.</li>
+              <li>먹고 남은 음식은 2시간 안에, 한여름처럼 더운 날은 1시간 안에 냉장고에 넣습니다.</li>
+              <li>많은 양은 얕은 용기 여러 개에 나눠 담아야 속까지 빨리 식습니다.</li>
+              <li>냉장한 남은 음식은 3~4일 안에 먹고, 다시 먹을 때는 김이 펄펄 날 만큼 속까지 뜨겁게 데웁니다.</li>
             </ul>
             <div class="tip-link-row">
-              <a href="https://www.nhis.or.kr/nhis/index.do" target="_blank" rel="noreferrer">국민건강보험</a>
-              <a href="https://www.hira.or.kr/main.do" target="_blank" rel="noreferrer">심평원 진료비 정보</a>
+              <a href="https://www.foodsafety.gov/keep-food-safe/4-steps-to-food-safety" target="_blank" rel="noreferrer">FoodSafety.gov 식품 안전 4단계</a>
             </div>
           </article>
 
           <article
             class="tip-card"
             data-tip-card
-            data-tip-category="documents contract"
-            data-tip-keywords="전입신고 확정일자 임대차계약서 보증금 주민센터 정부24 인터넷등기소"
+            data-tip-category="safety"
+            data-tip-keywords="교차오염 도마 생고기 생닭 씻기 손 씻기 칼 분리"
           >
-            <span class="tip-category">서류 · 계약</span>
-            <h3>전입신고와 확정일자</h3>
-            <p>새 집에 들어가면 주소 이전과 임대차계약서 보호 절차를 먼저 확인합니다.</p>
+            <span class="tip-category">안전</span>
+            <h3>생고기와 채소는 도마부터 따로</h3>
+            <p>자취방은 조리 공간이 좁아 생고기 즙이 바로 먹을 채소에 옮겨 가기 쉽습니다.</p>
             <ul class="tip-list">
-              <li>계약서 원본 또는 사본, 신분증, 주소 정보를 한 번에 준비합니다.</li>
-              <li>전입신고, 확정일자, 임대차 신고 대상 여부를 각각 확인합니다.</li>
-              <li>보증금이 큰 계약이면 잔금 전후 일정과 증빙을 메모장에 남깁니다.</li>
+              <li>도마가 하나뿐이면 채소·과일을 먼저 썰고, 생고기는 마지막에 손질한 뒤 세제로 씻습니다.</li>
+              <li>생닭은 물에 씻지 않습니다. 물이 튀면서 세균이 싱크대와 주변으로 퍼질 수 있고, 충분히 익히면 됩니다.</li>
+              <li>생고기를 만진 뒤에는 비누로 20초 이상 손을 씻고 나서 다른 재료를 만집니다.</li>
             </ul>
             <div class="tip-link-row">
-              <a href="https://www.gov.kr/" target="_blank" rel="noreferrer">정부24</a>
-              <a href="https://www.iros.go.kr/" target="_blank" rel="noreferrer">인터넷등기소</a>
+              <a href="https://www.foodsafety.gov/keep-food-safe/4-steps-to-food-safety" target="_blank" rel="noreferrer">FoodSafety.gov 식품 안전 4단계</a>
             </div>
           </article>
 
           <article
             class="tip-card"
             data-tip-card
-            data-tip-category="contract money"
-            data-tip-keywords="계약 전 등기부등본 보증금 월세 근저당 임대인 신분증 특약"
+            data-tip-category="safety cooking"
+            data-tip-keywords="익힘 온도 닭고기 다진고기 돼지고기 달걀 속까지 내부 온도 온도계"
           >
-            <span class="tip-category">계약 · 비용</span>
-            <h3>계약 전 확인할 항목</h3>
-            <p>월세가 싸 보여도 권리관계와 관리비 조건을 같이 봐야 실제 비용이 보입니다.</p>
+            <span class="tip-category">안전 · 조리</span>
+            <h3>고기는 속까지 익었는지 확인</h3>
+            <p>겉색만 보고 판단하면 덜 익기 쉬우니, 고기 종류별 기준을 알아 두면 안심입니다.</p>
             <ul class="tip-list">
-              <li>등기부등본의 소유자, 근저당, 압류 표시를 계약 당일에도 다시 확인합니다.</li>
-              <li>관리비 포함 항목, 수도·전기·가스 별도 여부를 계약서에 구체적으로 적습니다.</li>
-              <li>하자 수리, 입주 청소, 중도 해지 조건은 구두 합의로 남기지 않습니다.</li>
+              <li>닭·오리 같은 가금류는 가장 두꺼운 곳이 74°C, 다진 고기(햄버그·동그랑땡)는 71°C가 기준입니다.</li>
+              <li>돼지고기·소고기 덩어리는 63°C까지 익힌 뒤 3분 정도 두었다가 썹니다.</li>
+              <li>온도계가 없다면 가장 두꺼운 곳을 잘라 붉은 육즙 없이 투명한 즙이 나오는지 확인합니다.</li>
             </ul>
+            <div class="tip-link-row">
+              <a href="https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures" target="_blank" rel="noreferrer">FoodSafety.gov 내부 온도표</a>
+            </div>
           </article>
 
           <article
             class="tip-card"
             data-tip-card
-            data-tip-category="moving documents"
-            data-tip-keywords="이사 주소변경 우편물 전기 가스 수도 인터넷 전입"
+            data-tip-category="saving storage"
+            data-tip-keywords="냉장고 식비 절약 장보기 소분 냉동 유통기한 소비기한 냉털"
           >
-            <span class="tip-category">이사 · 서류</span>
-            <h3>이사 당일 체크</h3>
-            <p>짐보다 먼저 계량기, 열쇠, 하자 사진을 정리하면 나중에 분쟁을 줄일 수 있습니다.</p>
-            <ul class="tip-list">
-              <li>전기·가스·수도 계량기 숫자와 방 상태를 사진으로 남깁니다.</li>
-              <li>도어락 비밀번호, 우편함, 공동현관, 분리수거 위치를 확인합니다.</li>
-              <li>주소 변경이 필요한 은행, 통신사, 택배 기본 주소를 한 번에 바꿉니다.</li>
-            </ul>
-          </article>
-
-          <article
-            class="tip-card"
-            data-tip-card
-            data-tip-category="money home"
-            data-tip-keywords="관리비 공과금 전기요금 가스비 수도요금 난방비 자동이체"
-          >
-            <span class="tip-category">비용 · 생활</span>
-            <h3>관리비와 공과금 정리</h3>
-            <p>고정비는 첫 달에 구조를 잡아두면 과소비를 빨리 발견할 수 있습니다.</p>
-            <ul class="tip-list">
-              <li>월세, 관리비, 전기, 가스, 수도, 인터넷 납부일을 한 표로 정리합니다.</li>
-              <li>자동이체 전 첫 고지서는 직접 확인해 명의와 사용 기간을 맞춥니다.</li>
-              <li>겨울 난방비와 여름 전기요금은 이전 달 평균과 비교합니다.</li>
-            </ul>
-          </article>
-
-          <article
-            class="tip-card"
-            data-tip-card
-            data-tip-category="home moving"
-            data-tip-keywords="하자 점검 곰팡이 누수 벌레 방충망 환기 싱크대 배수구"
-          >
-            <span class="tip-category">생활 · 이사</span>
-            <h3>입주 첫날 하자 점검</h3>
-            <p>입주 직후 사진과 메시지 기록을 남기면 수리 책임을 설명하기 쉬워집니다.</p>
-            <ul class="tip-list">
-              <li>천장·창틀·싱크대 아래 누수와 곰팡이 흔적을 확인합니다.</li>
-              <li>방충망, 콘센트, 보일러, 도어락, 환풍기 작동 여부를 테스트합니다.</li>
-              <li>발견한 하자는 날짜가 보이게 사진을 찍고 임대인에게 바로 공유합니다.</li>
-            </ul>
-          </article>
-
-          <article
-            class="tip-card"
-            data-tip-card
-            data-tip-category="home money"
-            data-tip-keywords="냉장고 식비 절약 장보기 소분 냉동 유통기한"
-          >
-            <span class="tip-category">생활 · 비용</span>
+            <span class="tip-category">절약 · 보관</span>
             <h3>식비 줄이는 냉장고 루틴</h3>
             <p>재료를 사는 것보다 끝까지 쓰는 루틴이 식비 절약에 더 크게 작동합니다.</p>
             <ul class="tip-list">
@@ -451,47 +374,28 @@
           <article
             class="tip-card"
             data-tip-card
-            data-tip-category="home"
-            data-tip-keywords="분리수거 음식물쓰레기 배출일 종량제 재활용 동네 규칙"
+            data-tip-category="saving cooking"
+            data-tip-keywords="한 재료 여러 끼 두부 계란 애호박 남은 재료 식단 계획 돌려 쓰기"
           >
-            <span class="tip-category">생활</span>
-            <h3>쓰레기 배출 규칙</h3>
-            <p>원룸은 배출 장소가 좁아 규칙을 놓치면 바로 민원이 생길 수 있습니다.</p>
+            <span class="tip-category">절약 · 조리</span>
+            <h3>한 재료로 두세 끼 돌려 쓰기</h3>
+            <p>1인분 레시피라도 재료는 묶음으로 팔기 때문에, 살 때부터 어디에 나눠 쓸지 정해 두면 남는 재료가 줄어듭니다.</p>
             <ul class="tip-list">
-              <li>건물별 분리수거 장소, 음식물쓰레기 방식, 배출 요일을 사진으로 저장합니다.</li>
-              <li>택배 상자 테이프와 송장은 제거하고 부피를 줄여 버립니다.</li>
-              <li>이사 직후에는 종량제 봉투를 작은 용량부터 준비합니다.</li>
+              <li><strong>두부 한 모:</strong> 반은 찌개, 반은 부침이나 두부김치로 이틀에 나눠 씁니다.</li>
+              <li><strong>애호박 하나:</strong> 반은 볶음, 반은 된장찌개나 전으로 씁니다.</li>
+              <li>남은 자투리 채소는 볶음밥·계란말이·라면에 넣어 한 번에 정리합니다.</li>
             </ul>
-          </article>
-
-          <article
-            class="tip-card"
-            data-tip-card
-            data-tip-category="money documents"
-            data-tip-keywords="증빙 영수증 이체내역 월세 세액공제 보증금 반환"
-          >
-            <span class="tip-category">비용 · 서류</span>
-            <h3>돈 관련 증빙 보관</h3>
-            <p>월세와 보증금은 나중에 확인할 일이 생기므로 기록을 분산해서 보관합니다.</p>
-            <ul class="tip-list">
-              <li>계약금, 잔금, 월세, 관리비 이체 내역은 용도 표시가 보이게 저장합니다.</li>
-              <li>계약서, 특약, 하자 사진은 클라우드와 로컬에 함께 보관합니다.</li>
-              <li>세금·공제 가능 여부는 본인 조건에 맞춰 공식 안내에서 다시 확인합니다.</li>
-            </ul>
-            <div class="tip-link-row">
-              <a href="https://www.hometax.go.kr/" target="_blank" rel="noreferrer">홈택스</a>
-            </div>
           </article>
         </div>
       </section>
-    
+
       </div>
     </section>
 
     <section id="chatbot" class="tool-tab-panel" role="tabpanel" aria-labelledby="tab-chatbot" tabindex="-1">
       <div class="tool-tab-intro">
         <h2>문의 챗봇</h2>
-        <p class="muted-copy">로그인, 냉장고 재료 털기, 관리자 기능, 자취 장바구니 같은 단순 문의를 자동으로 답합니다.</p>
+        <p class="muted-copy">로그인, 냉장고 재료 털기, 요리 꿀팁, 자취 장바구니 같은 단순 문의를 자동으로 답합니다.</p>
       </div>
       <div class="tool-layout">
       <section class="panel tool-panel chat-panel" aria-labelledby="chatTitle">
@@ -519,8 +423,7 @@
         <div class="quick-question-list">
           <button type="button" class="secondary-button" data-chat-prompt="냉장고 재료 털기는 어떻게 해?">재료 털기</button>
           <button type="button" class="secondary-button" data-chat-prompt="자취 필수품 알려줘">자취 필수품</button>
-          <button type="button" class="secondary-button" data-chat-prompt="서울에서 자취생이 가볼 만한 곳 알려줘">놀곳추천</button>
-          <button type="button" class="secondary-button" data-chat-prompt="전입신고랑 확정일자는 어떻게 챙겨?">자취 서류</button>
+          <button type="button" class="secondary-button" data-chat-prompt="고기 해동은 어떻게 해야 안전해?">요리 꿀팁</button>
           <button type="button" class="secondary-button" data-chat-prompt="관리자는 무엇을 할 수 있어?">관리자 기능</button>
           <button type="button" class="secondary-button" data-chat-prompt="메모장은 어디에 저장돼?">메모 저장</button>
         </div>
@@ -531,7 +434,6 @@
   </main>
   <script src="./runtime-config.js"></script>
   <script type="module" src="./tools.js"></script>
-  <script type="module" src="./places.js"></script>
   <script type="module" src="./tips.js"></script>
 </body>
 </html>

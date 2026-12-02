@@ -30,10 +30,10 @@ test("knowledge pack carries every app data section and is byte-identical across
   const first = buildKnowledgePack({ publicDir });
   const second = buildKnowledgePack({ publicDir });
   assert.equal(first, second);
-  for (const heading of ["# 앱 사용법", "# 재료 도감", "# 식품 안전 출처", "# 자취 필수품 체크리스트", "# 전국 놀곳", "# 자취 꿀팁"]) {
+  for (const heading of ["# 앱 사용법", "# 재료 도감", "# 식품 안전 출처", "# 자취 필수품 체크리스트", "# 요리 꿀팁"]) {
     assert.ok(first.includes(heading), heading);
   }
-  for (const sample of ["김치계란덮밥", "경복궁", "전입신고", "쌀"]) assert.ok(first.includes(sample), sample);
+  for (const sample of ["김치계란덮밥", "해동은 냉장고에서", "쌀"]) assert.ok(first.includes(sample), sample);
   assert.ok(first.length > 40_000, "max-context pack should include the full catalog");
 });
 

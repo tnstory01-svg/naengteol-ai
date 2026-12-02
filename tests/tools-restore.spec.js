@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 // 2026-07 개편 때 사라졌다가 복구한 생활도구 기능과, 메인 화면 기록 렌더링 오류의 회귀 검사.
 
 test("legacy tool URLs open the matching restored tab", async ({ page }) => {
-  for (const [path, tab] of [["/places.html", "places"], ["/tips.html", "tips"], ["/chatbot.html", "chatbot"], ["/shopping.html", "shopping"], ["/notes.html", "notes"]]) {
+  for (const [path, tab] of [["/tips.html", "tips"], ["/chatbot.html", "chatbot"], ["/shopping.html", "shopping"], ["/notes.html", "notes"]]) {
     await page.goto(path);
     await expect(page).toHaveURL(new RegExp(`/tools\\.html#${tab}$`));
     await expect(page.locator(`#${tab}`)).toBeVisible();
@@ -11,19 +11,26 @@ test("legacy tool URLs open the matching restored tab", async ({ page }) => {
   }
 });
 
-test("places, tips, and chatbot work inside tools", async ({ page }) => {
+test("removed places page falls back to the default tools tab", async ({ page }) => {
+  await page.goto("/places.html");
+  await expect(page).toHaveURL(/\/tools\.html$/);
+  await expect(page.locator("#shopping")).toBeVisible();
+  await expect(page.locator("[data-tool-tab=places]")).toHaveCount(0);
+});
+
+test("cooking tips and chatbot work inside tools", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
 
-  await page.goto("/tools.html#places");
-  await expect(page.locator("#placeCardGrid > *").first()).toBeVisible();
-  await page.locator("#placeSearch").fill("경복궁");
-  await expect(page.locator("#placeCardGrid")).toContainText("경복궁");
-
-  await page.locator("[data-tool-tab=tips]").click();
-  await page.locator("#tipSearch").fill("전입신고");
+  await page.goto("/tools.html#tips");
+  await page.locator("#tipSearch").fill("해동");
   await expect(page.locator("[data-tip-card]:visible").first()).toBeVisible();
   await expect(page.locator("#tipCount")).not.toHaveText("0개");
+  await page.locator("#tipSearch").fill("");
+  await page.locator("[data-tip-filter=safety]").click();
+  for (const category of await page.locator("[data-tip-card]:visible").evaluateAll((cards) => cards.map((card) => card.dataset.tipCategory))) {
+    expect(category.split(/\s+/)).toContain("safety");
+  }
 
   await page.locator("[data-tool-tab=chatbot]").click();
   await page.locator("#chatInput").fill("로그인은 어떻게 해?");
