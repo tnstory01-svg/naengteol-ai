@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { FOOD_CATALOG, findCatalogItem, flattenCatalog, ingredientNamesMatch } from "../public/food-catalog.js";
+import { CUISINES, FOOD_CATALOG, findCatalogItem, flattenCatalog, ingredientNamesMatch, listCuisineOverrideNames } from "../public/food-catalog.js";
 import { RECIPE_SPECS } from "../public/recipe-specs.js";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -215,6 +215,25 @@ test("named dishes declare their true core ingredients", () => {
     const recipe = recipeAt(...key.split(":"));
     for (const ingredient of expected) assert.ok(hasNamedIngredient(recipe, ingredient), `${key} must require ${ingredient}`);
   }
+});
+
+test("every recipe has a known cuisine, each cuisine has menus, and shared menu names agree", () => {
+  const cuisineIds = new Set(CUISINES.map((cuisine) => cuisine.id));
+  assert.deepEqual([...cuisineIds], ["korean", "chinese", "japanese", "western", "other"]);
+  const recipes = flattenCatalog().flatMap((item) => item.recipes);
+  const byName = new Map();
+  for (const recipe of recipes) {
+    assert.ok(cuisineIds.has(recipe.cuisine), `${recipe.id} has unknown cuisine ${recipe.cuisine}`);
+    if (byName.has(recipe.name)) assert.equal(recipe.cuisine, byName.get(recipe.name), `${recipe.name} cuisine differs between items`);
+    byName.set(recipe.name, recipe.cuisine);
+  }
+  for (const id of cuisineIds) assert.ok(recipes.some((recipe) => recipe.cuisine === id), `${id} has no menus`);
+  // 양식 지정 목록의 이름이 오타로 카탈로그와 어긋나면 그 메뉴는 조용히 한식이 되므로 막는다.
+  for (const name of listCuisineOverrideNames()) assert.ok(byName.has(name), `cuisine override names unknown menu ${name}`);
+  assert.equal(byName.get("짜장밥"), "chinese");
+  assert.equal(byName.get("돈가스카레"), "japanese");
+  assert.equal(byName.get("토마토파스타"), "western");
+  assert.equal(byName.get("김치볶음밥"), "korean");
 });
 
 test("catalog aliases distinguish equivalent names without merging unrelated foods", () => {
