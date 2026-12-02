@@ -111,6 +111,55 @@ const ALIASES = Object.freeze({
   "치즈": ["모짜렐라치즈", "모차렐라치즈", "슬라이스치즈"]
 });
 
+/* ── 요리 양식(한식·중식·일식·양식·기타) ──
+ * 재료 도감의 첫 단계 분류다. 양식은 재료가 아니라 메뉴(레시피)의 속성이라 레시피마다 하나씩 붙는다.
+ * DB로 옮길 때는 cuisines 표(id, label, icon, description, sort_order)와 recipes.cuisine_id 열로 옮기면 된다.
+ */
+export const CUISINES = Object.freeze([
+  Object.freeze({ id: "korean", label: "한식", icon: "🍚", description: "찌개, 덮밥, 비빔밥, 분식" }),
+  Object.freeze({ id: "chinese", label: "중식", icon: "🥢", description: "짜장, 계란볶음밥, 토마토계란볶음" }),
+  Object.freeze({ id: "japanese", label: "일식", icon: "🍜", description: "우동, 카레, 돈가스덮밥, 오므라이스" }),
+  Object.freeze({ id: "western", label: "양식", icon: "🍝", description: "파스타, 토스트, 피자, 그라탕" }),
+  Object.freeze({ id: "other", label: "기타", icon: "🌮", description: "랩, 퀘사디아, 요거트 간식" })
+]);
+
+export const DEFAULT_CUISINE_ID = "korean";
+
+// 메뉴 이름 → 양식. 여기에 없는 메뉴는 한식(DEFAULT_CUISINE_ID)이다.
+// 같은 메뉴가 여러 재료에 나와도(예: 돈가스카레) 이름으로 묶이므로 양식이 항상 같다.
+const RECIPE_CUISINE_OVERRIDES = Object.freeze({
+  chinese: ["짜장밥", "짜장우동", "계란짜장덮밥", "토마토계란볶음", "계란볶음밥", "야채계란볶음밥", "당근계란볶음밥"],
+  japanese: [
+    "어묵우동", "계란카레우동", "김치볶음우동", "야채카레우동",
+    "돈가스덮밥", "돈가스양파덮밥", "돈가스카레", "돈가스샌드",
+    "계란카레밥", "감자카레밥", "야채카레", "당근카레",
+    "계란컵밥오믈렛", "볶음밥오믈렛", "양파계란덮밥"
+  ],
+  western: [
+    "치즈컵밥그라탕", "계란토스트", "햄치즈토스트", "양배추토스트", "너겟토스트", "피자토스트", "프렌치토스트", "요거트토스트",
+    "또띠아피자", "콘치즈피자", "양파핫소스피자",
+    "토마토파스타", "야채크림파스타", "닭가슴살파스타", "우유크림파스타", "치즈감자구이"
+  ],
+  other: ["닭가슴살랩", "너겟샐러드랩", "햄치즈퀘사디아", "또띠아치즈롤", "요거트볼", "바나나요거트"]
+});
+
+const RECIPE_CUISINE = new Map(
+  Object.entries(RECIPE_CUISINE_OVERRIDES).flatMap(([cuisineId, names]) => names.map((name) => [name, cuisineId]))
+);
+
+export function recipeCuisineId(recipeName) {
+  return RECIPE_CUISINE.get(recipeName) || DEFAULT_CUISINE_ID;
+}
+
+export function findCuisine(id) {
+  return CUISINES.find((cuisine) => cuisine.id === id) || null;
+}
+
+// 검사용: 양식을 직접 지정한 메뉴 이름 목록(오타로 카탈로그에 없는 이름이 섞이지 않았는지 확인한다).
+export function listCuisineOverrideNames() {
+  return [...RECIPE_CUISINE.keys()];
+}
+
 /* ── 대분류 > 중분류 > 기본 재료 48종 카탈로그 ── */
 export const FOOD_CATALOG = [
   {
@@ -544,6 +593,7 @@ function expandRecipe(item, recipe, index) {
   return {
     id: `${item.id}-${index + 1}`,
     name: recipe.name,
+    cuisine: recipeCuisineId(recipe.name),
     reason: recipe.reason,
     cookTimeMinutes: spec.cookTimeMinutes,
     difficulty: spec.cookTimeMinutes <= 10 ? "easy" : spec.cookTimeMinutes <= 20 ? "medium" : "hard",

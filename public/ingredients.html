@@ -4,15 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>재료 도감 | 자취생의 모든것</title>
-    <meta name="description" content="자취생 냉장고 털기 재료 48개의 보관법과 요리 아이디어를 찾아보세요." />
-    <link rel="stylesheet" href="styles.css?v=warm-1" />
+    <meta name="description" content="한식·중식·일식·양식·기타로 나눠 재료와 1인분 메뉴를 차례로 찾아보세요." />
+    <link rel="stylesheet" href="styles.css?v=warm-2" />
   </head>
   <body>
     <header class="app-header">
       <div>
         <p class="eyebrow">Ingredient Guide</p>
         <h1>재료 도감</h1>
-        <p class="subtitle">보관법과 1인분 요리 아이디어를 재료별로 확인합니다.</p>
+        <p class="subtitle">먹고 싶은 요리 양식부터 골라 재료와 메뉴로 내려가세요.</p>
       </div>
       <nav class="app-nav tab-bar" aria-label="주요 탐색">
         <a class="nav-link" data-tab="home" href="./">냉장고 털기</a>
@@ -22,22 +22,54 @@
       </nav>
     </header>
     <main class="catalog-layout">
-      <section class="panel catalog-search-panel" aria-labelledby="catalogTitle">
-        <div class="section-heading">
-          <p class="eyebrow">48 ingredients</p>
-          <h2 id="catalogTitle">재료 찾기</h2>
-        </div>
-        <label for="ingredientSearch">이름·분류·요리로 검색</label>
-        <input id="ingredientSearch" type="search" inputmode="search" autocomplete="off" placeholder="예: 계란, 냉동, 볶음밥" />
+      <section class="panel catalog-search-panel" aria-labelledby="catalogSearchTitle">
+        <h2 id="catalogSearchTitle" class="visually-hidden">재료 검색</h2>
+        <label for="ingredientSearch">이름·분류·요리로 바로 검색</label>
+        <input id="ingredientSearch" type="search" inputmode="search" autocomplete="off" placeholder="예: 계란, 냉동, 볶음밥, 중식" />
         <p id="catalogCount" class="muted-copy" role="status"></p>
       </section>
-      <section aria-label="재료 목록">
+
+      <!-- 톱다운 탐색: ① 양식 → ② 재료 분류 → ③ 재료 → ④ 메뉴. 선택 상태는 주소(?cuisine=&major=&item=)에 남겨
+           상세 페이지에서 뒤로 가기를 눌러도 고르던 위치로 돌아온다. 검색어가 있으면 이 영역 대신 검색 결과를 보여 준다. -->
+      <section id="catalogTree" class="panel catalog-tree" aria-labelledby="catalogTreeTitle">
+        <div class="section-heading">
+          <p class="eyebrow">Top Down</p>
+          <h2 id="catalogTreeTitle">어떤 요리가 끌리세요?</h2>
+          <p class="muted-copy">양식 → 재료 분류 → 재료 → 메뉴 순서로 하나씩 골라 내려갑니다.</p>
+        </div>
+
+        <nav id="catalogPath" class="drill-path" aria-label="선택 경로"></nav>
+
+        <div class="drill-level" data-level="cuisine">
+          <span class="column-label"><b>①</b> 요리 양식</span>
+          <div id="cuisineList" class="category-button-list cuisine-grid"></div>
+        </div>
+
+        <div id="majorLevel" class="drill-level" data-level="major" hidden>
+          <span class="column-label"><b>②</b> 재료 분류</span>
+          <div id="majorList" class="category-button-list medium-grid"></div>
+        </div>
+
+        <div id="itemLevel" class="drill-level" data-level="item" hidden>
+          <span class="column-label"><b>③</b> 재료</span>
+          <div id="itemList" class="category-chip-grid"></div>
+        </div>
+
+        <div id="menuLevel" class="drill-level recipe-preview-column" data-level="menu" hidden>
+          <span class="column-label"><b>④</b> 메뉴</span>
+          <div id="itemSummary" class="selected-summary"></div>
+          <div id="menuList" class="mini-recipe-grid"></div>
+          <p id="otherCuisineMenus" class="muted-copy other-cuisine-menus"></p>
+        </div>
+      </section>
+
+      <section id="searchResults" aria-label="검색 결과" hidden>
         <div id="ingredientCatalog" class="ingredient-catalog-grid"></div>
         <div id="catalogEmpty" class="panel empty-state hidden" role="status">검색 결과가 없습니다. 다른 재료명이나 요리명을 입력해 보세요.</div>
       </section>
     </main>
     <script src="./runtime-config.js"></script>
-    <script src="ingredients.js?v=food-catalog-1" type="module"></script>
+    <script src="ingredients.js?v=cuisine-tree-1" type="module"></script>
     <script type="module" src="./support-widget.js"></script>
   </body>
 </html>

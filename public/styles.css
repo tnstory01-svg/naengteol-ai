@@ -2355,7 +2355,8 @@ button.drill-crumb:hover {
   from { opacity: 0; transform: translateY(8px) scale(0.98); }
 }
 
-.home-flow .category-button-list {
+.home-flow .category-button-list,
+.catalog-tree .category-button-list {
   display: grid;
   gap: 10px;
 }
@@ -2369,7 +2370,9 @@ button.drill-crumb:hover {
 }
 
 .home-flow .category-button,
-.home-flow .category-chip {
+.catalog-tree .category-button,
+.home-flow .category-chip,
+.catalog-tree .category-chip {
   position: relative;
   border: 1.5px solid var(--line);
   border-radius: var(--radius-md);
@@ -2377,7 +2380,8 @@ button.drill-crumb:hover {
   color: var(--ink);
 }
 
-.home-flow .category-button {
+.home-flow .category-button,
+.catalog-tree .category-button {
   align-content: start;
   gap: 4px;
   min-height: 64px;
@@ -2394,44 +2398,54 @@ button.drill-crumb:hover {
   line-height: 1;
 }
 
-.home-flow .category-button strong {
+.home-flow .category-button strong,
+.catalog-tree .category-button strong {
   font-size: 0.98rem;
   font-weight: 700;
 }
 
-.home-flow .category-button span:not(.category-icon) {
+.home-flow .category-button span:not(.category-icon),
+.catalog-tree .category-button span:not(.category-icon) {
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 500;
 }
 
-.home-flow .category-chip-grid {
+.home-flow .category-chip-grid,
+.catalog-tree .category-chip-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
-.home-flow .category-chip {
+.home-flow .category-chip,
+.catalog-tree .category-chip {
   min-height: 52px;
   font-weight: 700;
 }
 
 @media (hover: hover) {
   .home-flow .category-button:hover:not(.active),
-  .home-flow .category-chip:hover:not(.active) {
+  .catalog-tree .category-button:hover:not(.active),
+  .home-flow .category-chip:hover:not(.active),
+  .catalog-tree .category-chip:hover:not(.active) {
     border-color: var(--line-strong);
     box-shadow: var(--shadow);
   }
 }
 
 .home-flow .category-button.active,
-.home-flow .category-chip.active {
+.catalog-tree .category-button.active,
+.home-flow .category-chip.active,
+.catalog-tree .category-chip.active {
   border-color: var(--green);
   background: var(--green-soft);
   color: var(--green-strong);
 }
 
 .home-flow .category-button.active::after,
-.home-flow .category-chip.active::after {
+.catalog-tree .category-button.active::after,
+.home-flow .category-chip.active::after,
+.catalog-tree .category-chip.active::after {
   content: "✓";
   position: absolute;
   top: 8px;
@@ -2447,23 +2461,27 @@ button.drill-crumb:hover {
   font-weight: 800;
 }
 
-.home-flow .recipe-preview-column {
+.home-flow .recipe-preview-column,
+.catalog-tree .recipe-preview-column {
   padding: 16px;
   border-radius: var(--radius-md);
   background: var(--surface-soft);
 }
 
-.home-flow .selected-summary {
+.home-flow .selected-summary,
+.catalog-tree .selected-summary {
   border: 0;
   background: var(--surface);
   box-shadow: var(--shadow);
 }
 
-.home-flow .selected-summary strong {
+.home-flow .selected-summary strong,
+.catalog-tree .selected-summary strong {
   font-size: 1.2rem;
 }
 
-.home-flow .mini-recipe-grid {
+.home-flow .mini-recipe-grid,
+.catalog-tree .mini-recipe-grid {
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
 }
 
@@ -2584,11 +2602,135 @@ button.drill-crumb:hover {
     height: 28px;
   }
 
-  .home-flow .category-chip-grid {
+  .home-flow .category-chip-grid,
+  .catalog-tree .category-chip-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .home-flow .category-chip {
+  .home-flow .category-chip,
+  .catalog-tree .category-chip {
     width: 100%;
+  }
+}
+
+/* ───────────── 재료 도감 톱다운 트리(양식 → 분류 → 재료 → 메뉴) ───────────── */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.catalog-tree .section-heading {
+  margin-bottom: 14px;
+}
+
+.cuisine-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.cuisine-grid .category-button {
+  min-height: 112px;
+}
+
+.catalog-tree .category-button .category-meta {
+  margin-top: 2px;
+  color: var(--green-strong);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.catalog-tree .category-chip {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.catalog-tree .chip-count {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.catalog-tree .category-chip.active .chip-count {
+  color: var(--green-strong);
+}
+
+.catalog-menu-card {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.catalog-menu-card .link-button {
+  justify-self: start;
+}
+
+.menu-ingredients {
+  font-size: 0.86rem;
+}
+
+.menu-ingredients strong {
+  margin-right: 4px;
+  color: var(--ink);
+}
+
+.other-cuisine-menus {
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+  line-height: 1.7;
+}
+
+.chip small {
+  margin-left: 2px;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.ingredient-recipe-card {
+  scroll-margin-top: 16px;
+}
+
+.ingredient-recipe-card.is-target {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px var(--green-soft), var(--shadow);
+}
+
+@media (max-width: 900px) {
+  .cuisine-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  /* 좁은 화면: 양식 카드는 설명을 숨기고 3열로 줄여 첫 화면에 다섯 개가 모두 보이게 한다. */
+  .cuisine-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .catalog-tree .cuisine-grid .category-button {
+    justify-items: center;
+    min-height: 84px;
+    padding: 10px 6px;
+    text-align: center;
+  }
+
+  .cuisine-grid .category-desc {
+    display: none;
+  }
+
+  .cuisine-grid .category-icon {
+    margin-bottom: 0;
+  }
+
+  .catalog-tree .cuisine-grid .category-button.active::after {
+    top: 4px;
+    right: 4px;
+  }
+
+  .catalog-tree .category-chip-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
