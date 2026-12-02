@@ -7,6 +7,7 @@ const schema = await readFile(new URL('../supabase/schema.sql', import.meta.url)
 const repair = await readFile(new URL('../supabase/migrations/202609080001_security_cleanup.sql', import.meta.url), 'utf8');
 const hardening = await readFile(new URL('../supabase/migrations/202612010001_db_connection_and_rpc_hardening.sql', import.meta.url), 'utf8');
 const publicRecipes = await readFile(new URL('../supabase/migrations/202612020001_public_recipes_catalog.sql', import.meta.url), 'utf8');
+const ingredientPrices = await readFile(new URL('../supabase/migrations/202612020002_ingredient_prices_catalog.sql', import.meta.url), 'utf8');
 const baseline = schema.split('-- Security and cleanup repair (202609080001).')[0];
 // PGlite has built-in gen_random_uuid; pgcrypto installation is deployment-specific.
 const executable = (sql) => sql.replace('create extension if not exists pgcrypto;', '');
@@ -67,17 +68,22 @@ test('fresh bootstrap contains exact follow-up repair and hardening migrations i
   const repairMarker = '-- Security and cleanup repair (202609080001).';
   const hardeningMarker = '-- Connection, query, and RPC hardening (202612010001).';
   const publicRecipesMarker = '-- Public recipe catalog (202612020001).';
+  const ingredientPricesMarker = '-- Public ingredient prices catalog (202612020002).';
   const repairStart = schema.indexOf(repairMarker);
   const hardeningStart = schema.indexOf(hardeningMarker);
   const publicRecipesStart = schema.indexOf(publicRecipesMarker);
+  const ingredientPricesStart = schema.indexOf(ingredientPricesMarker);
   assert.ok(repairStart > 0);
   assert.ok(hardeningStart > repairStart);
   assert.ok(publicRecipesStart > hardeningStart);
+  assert.ok(ingredientPricesStart > publicRecipesStart);
   assert.equal(schema.slice(repairStart, repairStart + repair.length), repair);
   assert.equal(schema.slice(repairStart + repair.length, hardeningStart).trim(), '');
   assert.equal(schema.slice(hardeningStart, hardeningStart + hardening.length), hardening);
   assert.equal(schema.slice(hardeningStart + hardening.length, publicRecipesStart).trim(), '');
-  assert.equal(schema.slice(publicRecipesStart), publicRecipes);
+  assert.equal(schema.slice(publicRecipesStart, publicRecipesStart + publicRecipes.length), publicRecipes);
+  assert.equal(schema.slice(publicRecipesStart + publicRecipes.length, ingredientPricesStart).trim(), '');
+  assert.equal(schema.slice(ingredientPricesStart), ingredientPrices);
 });
 
 test('202612010001 hardening backfills guest_session_id, locks down RPCs, and executes all RPC contracts cleanly', async () => {
@@ -460,6 +466,70 @@ test('202612020001 public_recipes enforces RLS, revokes anon/authenticated privi
     const rows = await db.query('select external_id, name, nutrition from public.public_recipes');
     assert.equal(rows.rows.length, 1);
     assert.equal(rows.rows[0].name, '애호박새우젓볶음(수정)');
+  } finally {
+    await db.close();
+  }
+});
+
+// 202612020002 식재료 시세 테이블이 RLS로 잠기고 anon/authenticated 권한이 0개이며 service_role UPSERT 시 행 수가 늘어나지 않고 덮어써지는지 검증한다.
+test('202612020002 ingredient_prices enforces RLS, revokes anon/authenticated privileges, and overwrites on UPSERT', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+      grant usage on schema public to anon, authenticated, service_role;
+      alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+      alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;`);
+    await db.exec(executable(baseline));
+    await db.exec(repair);
+    await db.exec(hardening);
+    await db.exec(publicRecipes);
+    await db.exec(ingredientPrices);
+    await db.exec(ingredientPrices); // 멱등 재실행 검증
+
+    for (const role of ['anon', 'authenticated']) {
+      const tablePrivs = await db.query(
+        `select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+          where n.nspname='public' and c.relkind='r'
+            and (not c.relrowsecurity or has_table_privilege($1,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))`,
+        [role]
+      );
+      assert.deepEqual(tablePrivs.rows, []);
+
+      await db.exec(`set role ${role}`);
+      await assert.rejects(db.query('select * from public.ingredient_prices'), (error) => error.code === '42501');
+      await db.exec('reset role');
+    }
+
+    await db.exec('set role service_role');
+    await db.query(
+      `insert into public.ingredient_prices (ingredient_key, ingredient_name, aliases, category, unit_label, retail_price_krw, prev_week_price_krw, change_rate_pct, serving_cost_krw, shopping_item_id, source_api, price_date)
+       values ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       on conflict (ingredient_key) do update set
+         retail_price_krw = excluded.retail_price_krw,
+         prev_week_price_krw = excluded.prev_week_price_krw,
+         change_rate_pct = excluded.change_rate_pct,
+         serving_cost_krw = excluded.serving_cost_krw,
+         synced_at = now()`,
+      ['food-eggs', '계란', '["달걀","특란"]', '축산물', '특란 30구', 7200, 7200, 0, 480, 'food-eggs', 'kamis_daily_price', '2026-12-01']
+    );
+    await db.query(
+      `insert into public.ingredient_prices (ingredient_key, ingredient_name, aliases, category, unit_label, retail_price_krw, prev_week_price_krw, change_rate_pct, serving_cost_krw, shopping_item_id, source_api, price_date)
+       values ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       on conflict (ingredient_key) do update set
+         retail_price_krw = excluded.retail_price_krw,
+         prev_week_price_krw = excluded.prev_week_price_krw,
+         change_rate_pct = excluded.change_rate_pct,
+         serving_cost_krw = excluded.serving_cost_krw,
+         synced_at = now()`,
+      ['food-eggs', '계란', '["달걀","특란"]', '축산물', '특란 30구', 6900, 7200, -4.17, 460, 'food-eggs', 'kamis_daily_price', '2026-12-02']
+    );
+
+    const rows = await db.query('select ingredient_key, retail_price_krw, change_rate_pct, serving_cost_krw from public.ingredient_prices');
+    assert.equal(rows.rows.length, 1);
+    assert.equal(rows.rows[0].ingredient_key, 'food-eggs');
+    assert.equal(rows.rows[0].retail_price_krw, 6900);
+    assert.equal(Number(rows.rows[0].change_rate_pct), -4.17);
+    assert.equal(rows.rows[0].serving_cost_krw, 460);
   } finally {
     await db.close();
   }

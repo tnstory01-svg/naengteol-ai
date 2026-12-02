@@ -37,7 +37,9 @@ const state = {
   basket: new Set(load(STORAGE.basket).map(String)),
   openCategories: new Set(["category-0"]),
   openGroups: new Set(["category-0-group-0"]),
-  editingNoteId: ""
+  editingNoteId: "",
+  // 식재료 시세 API 응답을 shoppingItemId 기준으로 캐싱하는 맵(오프라인/미응답 시 빈 상태 유지)
+  pricesByShoppingId: new Map()
 };
 
 initTabs();
@@ -174,6 +176,33 @@ function initShopping() {
 
   renderShoppingList();
   renderCatalog();
+  // 체크리스트 품목 옆에 최신 소매 시세를 얹어주기 위해 비동기로 시세 API를 조회한다.
+  loadShoppingPrices();
+}
+
+/**
+ * 장바구니 체크리스트 품목(shoppingItemId)에 연결할 최신 소매 시세 정보를 비동기로 불러온다.
+ * - API 오류나 오프라인 환경에서는 조용히 무시해 기존 체크리스트·로컬스토리지 동작을 유지한다.
+ */
+async function loadShoppingPrices() {
+  try {
+    const response = await fetch("./api/public-data/prices?limit=200");
+    if (!response.ok) return;
+    const payload = await response.json();
+    const prices = Array.isArray(payload?.prices) ? payload.prices : [];
+    const nextMap = new Map();
+    for (const price of prices) {
+      if (price?.shoppingItemId && Number.isFinite(Number(price.retailPriceKrw))) {
+        nextMap.set(String(price.shoppingItemId), price);
+      }
+    }
+    if (nextMap.size > 0) {
+      state.pricesByShoppingId = nextMap;
+      renderCatalog();
+    }
+  } catch {
+    // 정적 호스팅이나 네트워크 단절 시에도 기본 체크리스트 UI는 정상 동작해야 한다.
+  }
 }
 
 function renderShoppingList() {
@@ -270,11 +299,16 @@ function renderCatalogItem(item) {
   const links = createShoppingLinks(item.query)
     .map((link) => `<a class="shop-link" href="${escapeAttr(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(link.name)}</a>`)
     .join("");
+  const price = state.pricesByShoppingId.get(item.id);
+  const priceHint =
+    price && Number.isFinite(Number(price.retailPriceKrw))
+      ? `<small class="shopping-price-hint">평균 ${Number(price.retailPriceKrw).toLocaleString("ko-KR")}원${price.unitLabel ? `/${escapeHtml(price.unitLabel)}` : ""}</small>`
+      : "";
   return `
     <article class="shopping-item">
       <label class="shopping-check">
         <input type="checkbox" data-shopping-item="${escapeAttr(item.id)}" ${state.basket.has(item.id) ? "checked" : ""} />
-        <span><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.note)}</small></span>
+        <span><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.note)}</small>${priceHint}</span>
       </label>
       <div class="shop-link-row">${links}</div>
       <button type="button" class="secondary-button compact-button" data-shopping-memo="${escapeAttr(item.id)}">메모로</button>

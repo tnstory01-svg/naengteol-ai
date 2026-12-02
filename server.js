@@ -49,6 +49,7 @@ import {
   normalizeRecommendation
 } from "./lib/recommend.js";
 import { createPublicRecipeStore } from "./lib/public-data/recipe-store.js";
+import { createIngredientPriceStore } from "./lib/public-data/price-store.js";
 import { asObject, clampInt, normalizeShortText } from "./lib/shared.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -99,17 +100,23 @@ const LEGACY_REDIRECTS = new Map([
   ["/register.html", "/me.html#register"]
 ]);
 
-// DB 없이도 처리하는 API (공공 레시피 조회 포함: DATABASE_MODE=none에서도 시드 폴백으로 200 응답)
+// DB 없이도 처리하는 API (공공 레시피·식재료 시세 조회 포함: DATABASE_MODE=none에서도 시드 폴백으로 200 응답)
 const STATELESS_API_ROUTES = new Set([
   "POST /api/recommend",
   "POST /api/support/chat",
-  "GET /api/public-data/recipes"
+  "GET /api/public-data/recipes",
+  "GET /api/public-data/prices"
 ]);
 
 // 문의 챗봇: Gemini 하네스 + 앱 지식 묶음(서버 시작 시 한 번 생성)
 const chatbot = createChatbotHarness({ knowledge: buildKnowledgePack({ publicDir: PUBLIC_DIR }) });
 // 식약처 공공 레시피 메모리 TTL 캐시 스토어(1시간 TTL로 Supabase 무료 Egress 한도 보호)
 const recipeStore = createPublicRecipeStore({
+  db,
+  storageDisabled: STORAGE_DISABLED
+});
+// 식재료 소매 시세 메모리 TTL 캐시 스토어(1시간 TTL로 Supabase 무료 Egress 한도 보호)
+const priceStore = createIngredientPriceStore({
   db,
   storageDisabled: STORAGE_DISABLED
 });
@@ -258,9 +265,13 @@ export async function handleRequest(request, response) {
       return;
     }
 
-    // 추천·메뉴 선택·문의 챗봇·공공 레시피 조회 라우트
+    // 추천·메뉴 선택·문의 챗봇·공공 레시피·식재료 시세 조회 라우트
     if (request.method === "GET" && url.pathname === "/api/public-data/recipes") {
       await handlePublicRecipes(request, response, url);
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/public-data/prices") {
+      await handlePublicPrices(request, response, url);
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/menu-selections") {
@@ -895,6 +906,26 @@ async function handlePublicRecipes(_request, response, url) {
   sendJson(response, 200, result);
 }
 
+/**
+ * KAMIS·유통 식재료 소매 시세 카탈로그 검색·필터 및 하락 알뜰 품목 요약 API 핸들러.
+ * - DATABASE_MODE=none 환경에서도 메모리 시드 폴백으로 정상 응답한다.
+ */
+async function handlePublicPrices(_request, response, url) {
+  const query = normalizeShortText(url.searchParams.get("q"), 80);
+  const category = normalizeShortText(url.searchParams.get("category"), 40);
+  const rawBargainsOnly = String(url.searchParams.get("bargainsOnly") || "").trim().toLowerCase();
+  const bargainsOnly = rawBargainsOnly === "true" || rawBargainsOnly === "1";
+  const limit = clampInt(url.searchParams.get("limit"), 1, 200, 50);
+
+  const result = await priceStore.search({
+    category,
+    query,
+    bargainsOnly,
+    limit
+  });
+  sendJson(response, 200, result);
+}
+
 async function handleRecommend(request, response) {
   // DB를 쓰지 않는 모드에서는 게스트 세션·저장 재료·추천 기록 없이 입력 재료만으로 추천한다.
   // 저장하는 것이 없어 CSRF 토큰도 필요 없다(출처 검사 assertSafeRequestOrigin은 그대로 적용).
@@ -929,11 +960,12 @@ async function handleRecommend(request, response) {
     warning = error.message;
     console.warn("Groq recommendation failed. Using fallback.", error.message);
   }
-  // 메모리 TTL 캐시에서 공공 레시피 목록을 읽어 폴백·정규화 단계에 함께 공급한다.
-  const publicRecipes = await recipeStore.list();
+  // 메모리 TTL 캐시에서 공공 레시피와 식재료 시세 목록을 병렬 조회해 폴백·원가 계산·정규화 단계에 함께 공급한다.
+  const [publicRecipes, ingredientPrices] = await Promise.all([recipeStore.list(), priceStore.list()]);
   if (!recommendation) {
     recommendation = createFallbackRecommendation(recommendationIngredients, preferences, ingredientCheck, {
-      publicRecipes
+      publicRecipes,
+      ingredientPrices
     });
   }
   const recommendationId = randomUUID();
@@ -943,7 +975,7 @@ async function handleRecommend(request, response) {
     ingredientCheck,
     preferences,
     source,
-    { publicRecipes }
+    { publicRecipes, ingredientPrices }
   );
   const normalized = {
     ...normalizedBase,

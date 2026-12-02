@@ -9,6 +9,7 @@
     "start": "node server.js",
     "configure:pages": "node scripts/configure-pages.js",
     "sync:recipes": "node scripts/sync-public-recipes.js",
+    "sync:prices": "node scripts/sync-ingredient-prices.js",
     "test": "node --test tests/local-db-contract.test.js tests/supabase-db-contract.test.js tests/schema-contract.test.js tests/food-content.test.js",
     "test:browser": "playwright test",
     "test:api": "node --test tests/api-contract.test.js tests/deployment-contract.test.js tests/chatbot-harness.test.js",
