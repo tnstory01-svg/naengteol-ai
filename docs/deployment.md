@@ -83,3 +83,22 @@ node server.js
 Render는 `render.yaml`과 `Dockerfile`, Railway는 `railway.toml`을 사용한다. `node server.js`, `HOST=0.0.0.0`, 플랫폼의 `PORT`, `/health`를 설정하고 위 서버 환경 변수를 적용한다. Groq 환경 변수는 등록하지 않는다.
 
 GitHub Pages는 선택 가능한 정적 배포 경로다. 사용할 경우 외부 Node 백엔드를 먼저 준비하고 `PUBLIC_API_BASE_URL=https://<backend-host> npm run configure:pages`로 runtime 설정을 생성한다. 백엔드에는 정확한 `FRONTEND_ORIGIN`과 보안 쿠키 설정이 필요하다. 현재 Vercel 배포에는 이 명령을 실행하지 않는다.
+
+## 공공 API 마스터 DB 동기화 및 Supabase 무료 한도 운영
+
+1. **서울 리전(icn1) 고정**:
+   - `vercel.json`의 최상위에 `"regions": ["icn1"]`을 설정하여 식약처 및 공공데이터포털(data.go.kr)의 해외 IP 방화벽 차단을 예방하고 국내 최적 응답 속도를 보장합니다.
+
+2. **3종 공공 데이터 동기화 명령어**:
+   - 식약처 조리식품 레시피: `node scripts/sync-public-recipes.js [--seed]`
+   - KAMIS 농수축산물 소매 물가: `node scripts/sync-ingredient-prices.js [--seed]`
+   - 식약처 영양성분 및 소비기한: `node scripts/sync-ingredient-nutrition.js [--seed]`
+   - 전체 통합 배치 동기화: `node scripts/sync-all-public-data.js [--seed]`
+
+3. **500MB / 5GB 무료 한도 보호 원칙**:
+   - 20만 건에 달하는 식약처 원본 과자·음료 전수 덤프를 배제하고, 자취 핵심 식재료 화이트리스트 기반 선별 적재를 적용하여 전체 영양성분 및 시세 DB 용량을 3~5MB 미만으로 안전하게 유지합니다.
+   - 날짜별 시계열 누적 대신 고유키(PK) 기준 `UPSERT`를 사용하여 용량 폭증을 방지합니다.
+
+4. **7일 미사용 일시중지(Inactivity Pause) 방지 워크플로**:
+   - `.github/workflows/sync-public-data.yml`을 통해 매주 월·목 새벽 03:00 KST에 자동 실행되며, 정기적인 DB 쓰기 활동을 발생시켜 Supabase 무료 플랜의 7일 미사용 일시중지를 자동으로 방지합니다.
+   - 저장소 Secrets가 아직 설정되지 않은 경우 빌드 실패 없이 안전하게 안내 후 종료(`exit 0`)합니다.

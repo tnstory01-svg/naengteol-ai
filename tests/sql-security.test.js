@@ -8,6 +8,7 @@ const repair = await readFile(new URL('../supabase/migrations/202609080001_secur
 const hardening = await readFile(new URL('../supabase/migrations/202612010001_db_connection_and_rpc_hardening.sql', import.meta.url), 'utf8');
 const publicRecipes = await readFile(new URL('../supabase/migrations/202612020001_public_recipes_catalog.sql', import.meta.url), 'utf8');
 const ingredientPrices = await readFile(new URL('../supabase/migrations/202612020002_ingredient_prices_catalog.sql', import.meta.url), 'utf8');
+const ingredientNutrition = await readFile(new URL('../supabase/migrations/202612020003_ingredient_nutrition_and_quota_guard.sql', import.meta.url), 'utf8');
 const baseline = schema.split('-- Security and cleanup repair (202609080001).')[0];
 // PGlite has built-in gen_random_uuid; pgcrypto installation is deployment-specific.
 const executable = (sql) => sql.replace('create extension if not exists pgcrypto;', '');
@@ -69,21 +70,26 @@ test('fresh bootstrap contains exact follow-up repair and hardening migrations i
   const hardeningMarker = '-- Connection, query, and RPC hardening (202612010001).';
   const publicRecipesMarker = '-- Public recipe catalog (202612020001).';
   const ingredientPricesMarker = '-- Public ingredient prices catalog (202612020002).';
+  const ingredientNutritionMarker = '-- Public ingredient nutrition and free-tier quota guard (202612020003).';
   const repairStart = schema.indexOf(repairMarker);
   const hardeningStart = schema.indexOf(hardeningMarker);
   const publicRecipesStart = schema.indexOf(publicRecipesMarker);
   const ingredientPricesStart = schema.indexOf(ingredientPricesMarker);
+  const ingredientNutritionStart = schema.indexOf(ingredientNutritionMarker);
   assert.ok(repairStart > 0);
   assert.ok(hardeningStart > repairStart);
   assert.ok(publicRecipesStart > hardeningStart);
   assert.ok(ingredientPricesStart > publicRecipesStart);
+  assert.ok(ingredientNutritionStart > ingredientPricesStart);
   assert.equal(schema.slice(repairStart, repairStart + repair.length), repair);
   assert.equal(schema.slice(repairStart + repair.length, hardeningStart).trim(), '');
   assert.equal(schema.slice(hardeningStart, hardeningStart + hardening.length), hardening);
   assert.equal(schema.slice(hardeningStart + hardening.length, publicRecipesStart).trim(), '');
   assert.equal(schema.slice(publicRecipesStart, publicRecipesStart + publicRecipes.length), publicRecipes);
   assert.equal(schema.slice(publicRecipesStart + publicRecipes.length, ingredientPricesStart).trim(), '');
-  assert.equal(schema.slice(ingredientPricesStart), ingredientPrices);
+  assert.equal(schema.slice(ingredientPricesStart, ingredientPricesStart + ingredientPrices.length), ingredientPrices);
+  assert.equal(schema.slice(ingredientPricesStart + ingredientPrices.length, ingredientNutritionStart).trim(), '');
+  assert.equal(schema.slice(ingredientNutritionStart), ingredientNutrition);
 });
 
 test('202612010001 hardening backfills guest_session_id, locks down RPCs, and executes all RPC contracts cleanly', async () => {
@@ -530,6 +536,132 @@ test('202612020002 ingredient_prices enforces RLS, revokes anon/authenticated pr
     assert.equal(rows.rows[0].retail_price_krw, 6900);
     assert.equal(Number(rows.rows[0].change_rate_pct), -4.17);
     assert.equal(rows.rows[0].serving_cost_krw, 460);
+  } finally {
+    await db.close();
+  }
+});
+
+// 202612020003 영양·소비기한 테이블 RLS 잠금, cleanup_old_unselected_exposures RPC 권한 잠금 및 미선택 오래된 추천 로그 배치 정리 안전성을 검증한다.
+test('202612020003 ingredient_nutrition and cleanup_old_unselected_exposures enforce security and preserve selected or recent logs', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+      grant usage on schema public to anon, authenticated, service_role;
+      alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+      alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;`);
+    await db.exec(executable(baseline));
+    await db.exec(repair);
+    await db.exec(hardening);
+    await db.exec(publicRecipes);
+    await db.exec(ingredientPrices);
+    await db.exec(ingredientNutrition);
+    await db.exec(ingredientNutrition); // 멱등 재실행 검증
+
+    for (const role of ['anon', 'authenticated']) {
+      const tablePrivs = await db.query(
+        `select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+          where n.nspname='public' and c.relkind='r'
+            and (not c.relrowsecurity or has_table_privilege($1,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))`,
+        [role]
+      );
+      assert.deepEqual(tablePrivs.rows, []);
+
+      const fnAllowed = await db.query(
+        'select has_function_privilege($1, $2, $3) as allowed',
+        [role, 'public.cleanup_old_unselected_exposures(integer,integer,timestamptz)', 'EXECUTE']
+      );
+      assert.equal(fnAllowed.rows[0].allowed, false, `${role} must not execute cleanup_old_unselected_exposures`);
+
+      await db.exec(`set role ${role}`);
+      await assert.rejects(db.query('select * from public.ingredient_nutrition'), (error) => error.code === '42501');
+      await assert.rejects(
+        db.query('select public.cleanup_old_unselected_exposures(30, 500, now())'),
+        (error) => error.code === '42501'
+      );
+      await db.exec('reset role');
+    }
+
+    const fnMeta = await db.query(
+      `select p.proname, p.prosecdef, p.proconfig
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname = 'cleanup_old_unselected_exposures'`
+    );
+    assert.equal(fnMeta.rows.length, 1);
+    assert.equal(fnMeta.rows[0].prosecdef, true);
+    assert.ok(
+      Array.isArray(fnMeta.rows[0].proconfig) &&
+        fnMeta.rows[0].proconfig.includes('search_path=pg_catalog, public, pg_temp')
+    );
+
+    await db.exec('set role service_role');
+
+    // 1) ingredient_nutrition UPSERT 멱등성 검증
+    await db.query(
+      `insert into public.ingredient_nutrition (
+         ingredient_key, food_code, ingredient_name, aliases, category,
+         serving_size_g, calories_kcal, carbs_g, protein_g, fat_g, sodium_mg,
+         storage_method, recommended_shelf_life_days, storage_tip, source_api
+       )
+       values ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+       on conflict (ingredient_key) do update set
+         calories_kcal = excluded.calories_kcal,
+         recommended_shelf_life_days = excluded.recommended_shelf_life_days,
+         synced_at = now()`,
+      ['food-tofu', 'D0001', '두부', '["찌개용두부"]', '콩·두부류', 100, 84, 2.3, 9.3, 4.8, 5, 'refrigerated', 4, '물에 담가 냉장 보관', 'mfds_food_nutr']
+    );
+    await db.query(
+      `insert into public.ingredient_nutrition (
+         ingredient_key, food_code, ingredient_name, aliases, category,
+         serving_size_g, calories_kcal, carbs_g, protein_g, fat_g, sodium_mg,
+         storage_method, recommended_shelf_life_days, storage_tip, source_api
+       )
+       values ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+       on conflict (ingredient_key) do update set
+         calories_kcal = excluded.calories_kcal,
+         recommended_shelf_life_days = excluded.recommended_shelf_life_days,
+         synced_at = now()`,
+      ['food-tofu', 'D0001', '두부', '["찌개용두부"]', '콩·두부류', 100, 86, 2.3, 9.3, 4.8, 5, 'refrigerated', 4, '물에 담가 냉장 보관', 'mfds_food_nutr']
+    );
+    const nutRows = await db.query('select ingredient_key, calories_kcal, recommended_shelf_life_days from public.ingredient_nutrition');
+    assert.equal(nutRows.rows.length, 1);
+    assert.equal(Number(nutRows.rows[0].calories_kcal), 86);
+    assert.equal(nutRows.rows[0].recommended_shelf_life_days, 4);
+
+    // 2) cleanup_old_unselected_exposures 용량 보호 정리 검증:
+    //    - 35일 지난 미선택 로그: 삭제되어야 함
+    //    - 35일 지났지만 menu_selections로 선택된 로그: 반드시 보존되어야 함
+    //    - 5일 전 최근 미선택 로그: 반드시 보존되어야 함
+    const userId = '00000000-0000-4000-8000-000000000701';
+    const oldUnselectedId = '00000000-0000-4000-8000-000000000801';
+    const oldSelectedId = '00000000-0000-4000-8000-000000000802';
+    const recentUnselectedId = '00000000-0000-4000-8000-000000000803';
+
+    await db.query(
+      `insert into public.app_users(id, email, display_name, password_hash)
+       values ($1, 'quota-guard@example.invalid', 'Quota Guard', 'hash')`,
+      [userId]
+    );
+    await db.query(
+      `insert into public.recommendation_logs(id, user_id, anonymous_id, input_ingredients, preferences, ai_response, created_at) values
+        ($1, $4, $5, '["두부"]'::jsonb, '{}'::jsonb, '{"recipes":[]}'::jsonb, now() - interval '35 days'),
+        ($2, $4, $5, '["계란"]'::jsonb, '{}'::jsonb, '{"recipes":[{"id":"r-keep"}]}'::jsonb, now() - interval '35 days'),
+        ($3, $4, $5, '["대파"]'::jsonb, '{}'::jsonb, '{"recipes":[]}'::jsonb, now() - interval '5 days')`,
+      [oldUnselectedId, oldSelectedId, recentUnselectedId, userId, `user-${userId}`]
+    );
+    await db.query(
+      `insert into public.menu_selections(user_id, recommendation_id, recipe_id, idempotency_key, recipe_snapshot, estimated_savings)
+       values ($1, $2, 'r-keep', 'keep-old-selected', '{"id":"r-keep"}'::jsonb, 5000)`,
+      [userId, oldSelectedId]
+    );
+
+    const cleaned = await db.query('select public.cleanup_old_unselected_exposures(30, 500, now()) as deleted_count');
+    assert.equal(cleaned.rows[0].deleted_count, 1);
+
+    const remainingLogs = await db.query('select id from public.recommendation_logs order by id');
+    assert.deepEqual(
+      remainingLogs.rows.map((row) => row.id),
+      [oldSelectedId, recentUnselectedId]
+    );
   } finally {
     await db.close();
   }

@@ -1,0 +1,85 @@
+# ==============================================================================
+# GitHub Actions 워크플로: 공공 데이터 및 마스터 DB 주기적 동기화
+# 
+# [실행 주기]
+# - 매주 월요일, 목요일 새벽 03:00 KST (UTC 기준 일요일, 수요일 18:00 -> cron: "0 18 * * 0,3")
+# - 수동 실행 (workflow_dispatch 지원)
+# 
+# [주요 목적]
+# 1. 식약처 레시피, KAMIS 물가, 식약처 영양성분·소비기한 데이터를 최신 상태로 유지합니다.
+# 2. 만료된 세션 및 30일 경과 미선택 추천 로그를 정돈하여 DB를 최적화합니다.
+# 3. Supabase 무료 플랜의 7일 미사용 일시중지(Inactivity Pause)를 완벽하게 방지합니다.
+# 4. 저장소 Secrets 미설정 시에도 빌드 실패(빨간불) 없이 안전하게 안내 후 종료(exit 0)합니다.
+# ==============================================================================
+
+name: Sync Public Data & Maintenance
+
+on:
+  schedule:
+    # UTC 기준 일요일, 수요일 18:00 (KST 기준 월요일, 목요일 03:00)
+    - cron: "0 18 * * 0,3"
+  workflow_dispatch:
+    inputs:
+      seed_only:
+        description: "공공 API 호출 대신 내장 시드 데이터를 적재할까요?"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  sync-data:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 소스코드 체크아웃 (Checkout Repository)
+        uses: actions/checkout@v4
+
+      - name: Node.js 환경 설정 (Setup Node.js)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: 의존성 설치 (Install Dependencies)
+        run: npm ci || npm install
+
+      - name: Supabase 시크릿 및 동기화 실행 판별
+        id: check-secrets
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "has_secrets=false" >> $GITHUB_OUTPUT
+            echo "⚠️ Supabase 시크릿(SUPABASE_URL 또는 SUPABASE_SERVICE_ROLE_KEY)이 아직 등록되지 않았습니다."
+          else
+            echo "has_secrets=true" >> $GITHUB_OUTPUT
+            echo "✅ Supabase 연결 시크릿이 확인되었습니다."
+          fi
+
+      - name: 공공 데이터 동기화 및 유지보수 실행 (원격 Supabase 연동)
+        if: steps.check-secrets.outputs.has_secrets == 'true'
+        env:
+          DATABASE_MODE: supabase
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          MFDS_API_KEY: ${{ secrets.MFDS_API_KEY }}
+          KAMIS_API_KEY: ${{ secrets.KAMIS_API_KEY }}
+          KAMIS_CERT_ID: ${{ secrets.KAMIS_CERT_ID }}
+          DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
+        run: |
+          SEED_FLAG=""
+          if [ "${{ github.event.inputs.seed_only }}" == "true" ]; then
+            SEED_FLAG="--seed"
+          fi
+          echo "🚀 원격 Supabase DB 동기화 스크립트를 실행합니다... (시드 옵션: $SEED_FLAG)"
+          node scripts/sync-all-public-data.js $SEED_FLAG
+
+      - name: 시크릿 미설정 시 안전 종료 안내
+        if: steps.check-secrets.outputs.has_secrets != 'true'
+        run: |
+          echo "========================================================================"
+          echo "ℹ️ Supabase 시크릿이 아직 설정되지 않아 원격 동기화를 건너뜁니다."
+          echo "   GitHub Repository -> Settings -> Secrets and variables -> Actions에"
+          echo "   SUPABASE_URL과 SUPABASE_SERVICE_ROLE_KEY를 등록하면 자동으로 활성화됩니다."
+          echo "========================================================================"
+          exit 0
