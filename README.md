@@ -10,9 +10,6 @@ Turn leftover fridge ingredients into meal recommendations and visible food-cost
 savings.
 
 ## Target Users
-
-- Students living alone
-- Young professionals
 - Small households that often waste ingredients
 
 ## MVP Scope
@@ -31,11 +28,9 @@ savings.
 4. The app highlights tofu as a priority ingredient to use today.
 5. The app estimates savings compared with delivery food.
 
-## Business Model
+## Business Model (Ideas, not implemented)
 
-- Grocery delivery affiliate links
-- Premium weekly meal planning
-- Personalized nutrition and budget reports
+Revenue ideas explored during planning. None are implemented in the current MVP.
 
 ## Hackathon Build Rule
 
@@ -72,8 +67,6 @@ Optional environment setup:
 cp .env.example .env
 ```
 
-Groq is intentionally disabled for the current release. Keep `GROQ_API_KEY`
-and `GROQ_MODEL` empty to use deterministic fallback recommendations.
 
 ### Database mode
 
@@ -105,7 +98,6 @@ and browser sessions use an HttpOnly cookie plus CSRF tokens.
   manage secure account sessions.
 - `GET /api/pantry` and `POST /api/pantry` manage saved ingredients for logged-in users.
 - `GET /api/recommendations` returns the logged-in user's saved recommendation history.
-- Groq keys are read only by `server.js`.
 - Supabase can be used as the primary server-side database through the REST API.
 - Set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_DB_ENABLED=true`
   after running `supabase/schema.sql`.
