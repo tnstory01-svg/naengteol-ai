@@ -20,9 +20,10 @@ for (const viewport of [
     expect(layout.content, "the page must not overflow horizontally").toBeLessThanOrEqual(layout.viewport);
 
     const targets = await page.locator("#recommendForm button, #recommendForm input, #recommendForm select, #recommendForm textarea").evaluateAll((elements) =>
+      // 부모가 숨겨진 칸(AI가 꺼졌을 때의 목표·인분 등)도 제외하도록 실제로 그려진 요소만 센다.
       elements.filter((element) => {
         const style = getComputedStyle(element);
-        return style.display !== "none" && style.visibility !== "hidden";
+        return style.visibility !== "hidden" && element.getClientRects().length > 0;
       }).map((element) => {
         const rect = element.getBoundingClientRect();
         return { tag: element.tagName, width: rect.width, height: rect.height };
@@ -73,10 +74,12 @@ test("same-origin guest data and menu selection survive registration and a new l
   await expect(page.locator("#historyList")).toHaveText(history);
 });
 
-test("health failure is never displayed as a ready database", async ({ page }) => {
+test("health failure is told to the user in plain words, never shown as ready", async ({ page }) => {
   await page.route("**/health", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "unavailable", details: { code: "DATABASE_UNAVAILABLE" } }) }));
   await page.goto("/");
-  await expect(page.locator("#dbStatus")).toHaveText("DB 연결 불가");
+  await expect(page.locator("#serviceNotice")).toBeVisible();
+  await expect(page.locator("#serviceNotice")).toContainText("저장과 기록이 잠시 안 될 수 있어요");
+  await expect(page.locator("#serviceNotice")).not.toContainText(/DB|Supabase|fallback/i);
 });
 
 for (const viewport of [{ width: 360, height: 800 }, { width: 390, height: 844 }]) {

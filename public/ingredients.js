@@ -5,6 +5,7 @@
  *    - 각 단계에는 고른 양식의 메뉴가 하나라도 있는 항목만 보여 준다(빈 가지로 내려가지 않게).
  *    - 선택 상태는 주소의 ?cuisine=&major=&item= 에 남긴다. 상세 페이지에서 뒤로 가기를 누르면 같은 위치로 돌아온다.
  * 2) 검색: 검색어가 있으면 트리 대신 재료 카드 목록을 보여 준다(이름·별칭·분류·메뉴·양식으로 검색).
+ *    - [No Memorizing] 검색어도 주소(?q=)에 남겨, 상세 페이지에서 뒤로 오면 같은 검색 결과가 그대로 보인다.
  */
 import { CUISINES, FOOD_CATALOG, findCuisine, flattenCatalog } from "./food-catalog.js";
 import { difficultyLabel, escapeAttr, escapeHtml, replayAnimation, scrollToStep } from "./shared/ui-utils.js";
@@ -35,11 +36,15 @@ const elements = {
 
 const LEVELS = ["cuisine", "major", "item", "menu"];
 let selection = readSelectionFromUrl();
+elements.search.value = new URLSearchParams(window.location.search).get("q") || "";
 
 renderTree("cuisine");
 renderSearch();
 
-elements.search.addEventListener("input", renderSearch);
+elements.search.addEventListener("input", () => {
+  renderSearch();
+  window.history.replaceState(null, "", `${window.location.pathname}${selectionQuery()}`);
+});
 
 // 트리 안의 모든 버튼은 위임으로 처리한다(다시 그려도 이벤트가 유지된다).
 elements.tree.addEventListener("click", (event) => {
@@ -91,6 +96,8 @@ function selectionQuery(value = selection) {
   if (value.cuisineId) params.set("cuisine", value.cuisineId);
   if (value.majorId) params.set("major", value.majorId);
   if (value.itemId) params.set("item", value.itemId);
+  const search = elements.search.value.trim();
+  if (search) params.set("q", search);
   const query = params.toString();
   return query ? `?${query}` : "";
 }
@@ -205,7 +212,10 @@ function renderMenu(item, cuisine) {
       <span>${escapeHtml(item.major.label)} / ${escapeHtml(item.medium.label)}</span>
     </div>
     <p>${escapeHtml(item.details.summary)}</p>
-    <a class="text-link" href="${escapeAttr(detailBase)}">${escapeHtml(item.name)} 보관법과 전체 요리 보기</a>`;
+    <div class="button-row">
+      <a class="primary-button link-button" href="./?add=${encodeURIComponent(item.name)}">${escapeHtml(item.name)} 담고 냉장고 털기</a>
+      <a class="text-link" href="${escapeAttr(detailBase)}">보관법과 전체 요리 보기</a>
+    </div>`;
 
   elements.menuList.innerHTML = recipesFor(item, cuisine.id).map((recipe) => `
     <article class="mini-recipe-card catalog-menu-card">

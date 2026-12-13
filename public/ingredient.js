@@ -50,6 +50,8 @@ function renderItem(value) {
         <h2>${escapeHtml(value.name)}</h2>
       </div>
       <p>${escapeHtml(value.details.summary)}</p>
+      <!-- 도감에서 시작해도 홈 흐름으로 이어지게: 이 재료를 담은 채로 냉장고 털기를 연다. -->
+      <a class="primary-button link-button add-to-fridge" href="./?add=${encodeURIComponent(value.name)}">${escapeHtml(value.name)} 담고 냉장고 털기</a>
       <dl class="ingredient-facts">
         <div><dt>1인분 시작량</dt><dd>${escapeHtml(value.details.servingGuide)}</dd></div>
         <div><dt>보관</dt><dd>${escapeHtml(value.details.storage)}</dd></div>

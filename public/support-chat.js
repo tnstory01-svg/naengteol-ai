@@ -5,6 +5,11 @@
 // 여러 페이지에서 쓰므로 tools.js에서 분리했다.
 
 import { resolveApiUrl } from "./shared/api-client.js";
+import { readSessionJson, writeSessionJson } from "./shared/ui-utils.js";
+
+// [Care about Users] 대화는 이 탭(세션)에 남겨, 화면을 옮겨 다녀도 이어서 묻게 한다.
+// 떠 있는 "문의" 위젯과 생활도구 > 문의 탭이 같은 대화를 쓴다. 탭을 닫으면 사라진다(서버에 저장하지 않음).
+const CHAT_STORAGE_KEY = "naengteol:support-chat";
 
 // 생활도구 > 문의 탭의 챗봇 패널
 export function initChatPanel({ form, input, messages, promptButtons = [] }) {
@@ -15,6 +20,7 @@ export function initChatPanel({ form, input, messages, promptButtons = [] }) {
     "bot",
     "냉장고 털기, 재료 저장, 로그인, 장바구니, 메모, 요리 꿀팁에 대해 물어보세요."
   );
+  restoreConversation(messages);
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -63,6 +69,7 @@ export function initSupportWidget() {
   const messages = widget.querySelector("#supportWidgetMessages");
 
   appendChatMessage(messages, "bot", "어느 화면에서든 질문할 수 있습니다. 앱 사용법을 먼저 안내하고, 모르는 질문은 검색 링크를 드립니다.");
+  restoreConversation(messages);
 
   const setOpen = (open) => {
     panel.classList.toggle("hidden", !open);
@@ -98,8 +105,29 @@ export function initSupportWidget() {
 const HISTORY_LIMIT = 20;
 const conversations = new WeakMap();
 
+/**
+ * 이 탭에서 나눈 대화를 되살려 보여 주고, 다음 질문의 맥락으로 이어 쓴다.
+ */
+function storedHistory() {
+  const stored = readSessionJson(CHAT_STORAGE_KEY, null);
+  return Array.isArray(stored)
+    ? stored
+      .filter((entry) => entry && (entry.role === "user" || entry.role === "model") && typeof entry.text === "string")
+      .slice(-HISTORY_LIMIT)
+    : null;
+}
+
+function restoreConversation(messages) {
+  const history = storedHistory() || [];
+  for (const entry of history) {
+    appendChatMessage(messages, entry.role === "user" ? "user" : "bot", entry.text);
+  }
+  conversations.set(messages, history);
+}
+
 async function sendChatMessage(messages, text) {
-  const history = conversations.get(messages) || [];
+  // 같은 화면의 위젯과 문의 탭이 함께 쓰는 대화를 이어 보낸다. 저장소를 못 쓰면 이 창의 대화만 쓴다.
+  const history = storedHistory() || conversations.get(messages) || [];
   appendChatMessage(messages, "user", text);
   const pending = appendChatMessage(messages, "bot", "답변을 찾고 있습니다…");
 
@@ -119,7 +147,9 @@ async function sendChatMessage(messages, text) {
     renderSuggestions(pending, data.suggestions || [], messages);
     renderChatLinks(pending, data.links || []);
     // 성공한 질문·답만 기록한다(실패한 요청은 다음 질문의 맥락에 넣지 않음).
-    conversations.set(messages, [...history, { role: "user", text }, { role: "model", text: data.answer }].slice(-HISTORY_LIMIT));
+    const next = [...history, { role: "user", text }, { role: "model", text: data.answer }].slice(-HISTORY_LIMIT);
+    conversations.set(messages, next);
+    writeSessionJson(CHAT_STORAGE_KEY, next);
   } catch (error) {
     pending.querySelector("p").textContent = `${error.message} 잠시 후 다시 시도해 주세요.`;
   }

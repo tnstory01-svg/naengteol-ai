@@ -1,5 +1,5 @@
 /**
- * 여러 페이지(app.js, me.js, auth.js 및 도구·도감 화면)에서 함께 쓰는 UI 유틸리티 모듈.
+ * 여러 페이지(app.js, me.js 및 도구·도감 화면)에서 함께 쓰는 UI 유틸리티 모듈.
  * 문자열 이스케이프, 날짜·금액 포맷, 폼/상태 메시지 제어, 애니메이션 및 스크롤 보조를 제공한다.
  */
 
@@ -177,6 +177,145 @@ export function parseHistorySnapshot(entry) {
     title,
     savings
   };
+}
+
+/* ───────────── 되돌리기 · 한 번만 보는 안내 · 이 기기에 기억 ───────────── */
+
+/**
+ * 지운 직후 안내 문구 옆에 "되돌리기" 버튼을 붙인다. 실수로 지운 것을 한 번에 되살린다(오류 예방).
+ * 다른 안내가 같은 자리를 덮어쓰면(textContent) 버튼도 함께 사라진다.
+ */
+export function showUndoMessage(element, text, onUndo, { label = "되돌리기" } = {}) {
+  showActionMessage(element, text, onUndo, { label, className: "undo-button" });
+}
+
+/**
+ * 안내 문구 옆에 한 번 누르면 되는 제안 버튼을 붙인다(예: 권장 소비 기한 "넣기").
+ * 무시해도 아무 일도 일어나지 않는다. 고르기를 강요하지 않는 제안이다.
+ */
+export function showActionMessage(element, text, onAction, { label, className = "undo-button" } = {}) {
+  if (!element) {
+    return;
+  }
+  const copy = document.createElement("span");
+  copy.textContent = `${text} `;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.textContent = label;
+  button.addEventListener("click", () => {
+    element.replaceChildren();
+    element.classList.add("hidden");
+    onAction();
+  }, { once: true });
+  element.replaceChildren(copy, button);
+  element.classList.remove("hidden", "error");
+}
+
+/**
+ * 같은 안내를 이 브라우저에서 처음 한 번만 보여 주기 위한 확인. 처음이면 true를 돌려주고 기록한다.
+ * 저장소를 못 쓰면(사생활 보호 모드 등) 매번 처음으로 본다.
+ */
+export function isFirstTime(key) {
+  try {
+    if (globalThis.localStorage.getItem(key)) {
+      return false;
+    }
+    globalThis.localStorage.setItem(key, "1");
+  } catch {
+    // 저장소를 쓸 수 없어도 안내는 보여 준다.
+  }
+  return true;
+}
+
+/**
+ * 이 브라우저에 저장한 JSON 값을 읽는다. 없거나 깨졌으면 fallback을 돌려준다.
+ */
+export function readLocalJson(key, fallback = null) {
+  try {
+    const raw = globalThis.localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * 값을 이 브라우저에 JSON으로 저장한다. 저장소를 못 써도 화면 동작은 멈추지 않는다.
+ */
+export function writeLocalJson(key, value) {
+  try {
+    globalThis.localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 이 탭(세션)에만 남기는 JSON 값을 읽는다. 다른 화면에 다녀와도 이어지게 할 때 쓴다.
+ */
+export function readSessionJson(key, fallback = null) {
+  try {
+    const raw = globalThis.sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * 값을 이 탭(세션)에만 JSON으로 저장한다. 저장소를 못 써도 화면 동작은 멈추지 않는다.
+ */
+export function writeSessionJson(key, value) {
+  try {
+    globalThis.sessionStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 소비 기한(YYYY-MM-DD)까지 남은 날 수. 오늘이면 0, 지났으면 음수, 날짜가 없거나 잘못됐으면 null.
+ */
+export function daysUntil(value, now = new Date()) {
+  const raw = String(value ?? "").trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return null;
+  }
+  const target = new Date(`${raw}T00:00:00`);
+  if (Number.isNaN(target.getTime())) {
+    return null;
+  }
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((target.getTime() - today.getTime()) / 86_400_000);
+}
+
+/**
+ * 남은 날 수를 사람이 읽는 말로 바꾼다(기한 지남 · 오늘까지 · 내일까지 · D-3).
+ */
+export function dueLabel(days) {
+  if (days === null || days === undefined) {
+    return "";
+  }
+  if (days < 0) {
+    return "기한 지남";
+  }
+  if (days === 0) {
+    return "오늘까지";
+  }
+  if (days === 1) {
+    return "내일까지";
+  }
+  return `D-${days}`;
+}
+
+/**
+ * "계란, 김치\n밥" 같은 입력을 공백 정리·중복 제거된 재료 이름 배열로 나눈다.
+ */
+export function splitIngredientText(value) {
+  return uniqueValues(String(value ?? "").split(/[,\n]/));
 }
 
 /* ───────────── 애니메이션 및 스크롤 보조 ───────────── */

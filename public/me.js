@@ -43,8 +43,15 @@ await hydrate();
  * 탭 전환, 로그인·회원가입 폼, 로그아웃, 게스트 데이터 가져오기 이벤트를 연결한다.
  */
 function bind() {
-  $("#showLogin").addEventListener("click", () => showForm("login"));
-  $("#showRegister").addEventListener("click", () => showForm("register"));
+  // 전환하면 바로 첫 칸에 입력할 수 있게 커서를 옮긴다.
+  $("#showLogin").addEventListener("click", () => {
+    showForm("login");
+    $("#loginEmail").focus();
+  });
+  $("#showRegister").addEventListener("click", () => {
+    showForm("register");
+    $("#registerEmail").focus();
+  });
   loginForm.addEventListener("submit", (event) => submitLogin(event));
   registerForm.addEventListener("submit", (event) => submitRegister(event));
   $("#logoutButton").addEventListener("click", logout);
@@ -191,6 +198,14 @@ async function submitForm(form, endpoint, success, guestMutation, payload = form
     }
     await loadAccountData();
   } catch (error) {
+    // 상식: 이미 가입된 이메일로 가입하려 하면 로그인 칸으로 옮기고 이메일을 채워 둔다.
+    if (form === registerForm && error?.status === 409) {
+      showForm("login");
+      $("#loginEmail").value = payload.email || "";
+      $("#loginPassword").focus();
+      setStatus("이미 가입된 이메일이에요. 비밀번호를 넣고 로그인해 주세요.");
+      return;
+    }
     setStatus(formatApiError(error), true);
   } finally {
     setFormLoading(form, false);

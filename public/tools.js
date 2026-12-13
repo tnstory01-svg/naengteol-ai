@@ -12,20 +12,28 @@
 // 이 화면에 해당 칸이 없어 빈 화면처럼 보였다. 이제 각 주소가 해당 탭을 연다.
 //
 // 저장 위치: 모두 이 브라우저(localStorage). 서버로 보내지 않는다.
+//
+// [UX 원칙]
+// - No Memorizing / No Change: 주소에 탭이 없으면 마지막으로 쓴 탭을 연다(매번 장바구니에서 다시 옮겨 가지 않게).
+// - No Misguidance: 물건·메모 삭제와 "체크 전체 해제"는 바로 지우되 "되돌리기"를 준다. 안내는 화면 위에 붙어 따라온다.
+// - Care about Users: 쓰던 새 메모는 저장 버튼을 누르지 않아도 이 브라우저에 임시로 남겨, 탭·화면을 옮겨도 이어 쓴다.
 
 import { SHOPPING_CATEGORIES, createShoppingLinks } from "./shopping-catalog.js";
+import { SHOPPING_LIST_KEY } from "./shared/shopping-list.js";
 import { initChatPanel, initSupportWidget } from "./support-chat.js";
-import { escapeHtml, escapeAttr, formatDateTime, normalizeText, freshKey } from "./shared/ui-utils.js";
+import { escapeHtml, escapeAttr, formatDateTime, normalizeText, freshKey, readLocalJson, showUndoMessage, writeLocalJson } from "./shared/ui-utils.js";
 
 const STORAGE = {
-  shopping: "naengteol.shopping.v1", // 직접 추가한 물건(현재 버전)
+  shopping: SHOPPING_LIST_KEY, // 직접 추가한 물건(현재 버전). 홈 메뉴 카드의 "없는 재료 담기"도 여기에 더한다.
   notes: "naengteol.notes.v1", // 메모(현재 버전)
   basket: "naengteol.basket.v1", // 체크리스트에서 고른 필수품 id
+  noteDraft: "naengteol.notes.draft.v1", // 아직 저장하지 않은 새 메모(제목·내용)
   // 2026-07 이전 버전이 쓰던 키. 처음 한 번만 현재 키로 옮기고 지운다.
   legacyNotes: "fridge_ingredients_notes",
   legacyBasket: "fridge_ingredients_basket"
 };
 const TABS = ["shopping", "notes", "tips", "chatbot"];
+const LAST_TAB_KEY = "naengteol:tools-tab";
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -62,7 +70,10 @@ function initTabs() {
   const tabBar = document.querySelector(".tool-tabs");
   const show = ({ fromUrl = false } = {}) => {
     const requested = window.location.hash.replace("#", "");
-    const active = TABS.includes(requested) ? requested : "shopping";
+    // 주소에 탭이 없으면 마지막으로 쓴 탭을 연다. 처음이면 장바구니.
+    const remembered = readLocalJson(LAST_TAB_KEY, null);
+    const active = TABS.includes(requested) ? requested : TABS.includes(remembered) ? remembered : "shopping";
+    writeLocalJson(LAST_TAB_KEY, active);
     for (const id of TABS) {
       const panel = document.getElementById(id);
       if (panel) panel.hidden = id !== active;
@@ -168,10 +179,15 @@ function initShopping() {
   });
 
   $("#clearBasketButton").addEventListener("click", () => {
+    const previous = [...state.basket];
     state.basket = new Set();
     save(STORAGE.basket, []);
     renderCatalog();
-    status("체크리스트 선택을 모두 해제했습니다.");
+    undoable(`체크한 필수품 ${previous.length}개를 모두 해제했습니다.`, () => {
+      state.basket = new Set(previous);
+      save(STORAGE.basket, previous);
+      renderCatalog();
+    });
   });
 
   renderShoppingList();
@@ -242,10 +258,15 @@ function renderShoppingList() {
         status(`${item.name}을(를) 메모에 추가했습니다.`);
       }),
       button("삭제", () => {
+        const index = state.shopping.findIndex((entry) => entry.id === item.id);
         state.shopping = state.shopping.filter((entry) => entry.id !== item.id);
         save(STORAGE.shopping, state.shopping);
         renderShoppingList();
-        status(`${item.name}을(를) 장바구니에서 삭제했습니다.`);
+        undoable(`${item.name}을(를) 장바구니에서 삭제했습니다.`, () => {
+          state.shopping.splice(Math.max(0, index), 0, item);
+          save(STORAGE.shopping, state.shopping);
+          renderShoppingList();
+        });
       })
     );
 
@@ -380,6 +401,7 @@ function initNotes() {
     };
     state.notes = [record, ...state.notes.filter((note) => note.id !== record.id)];
     save(STORAGE.notes, state.notes);
+    if (!existing) writeLocalJson(STORAGE.noteDraft, null);
     clearNoteForm(false);
     renderNotes();
     status(existing ? "메모를 수정했습니다." : "메모를 저장했습니다.");
@@ -387,14 +409,26 @@ function initNotes() {
 
   $("#newNoteButton").addEventListener("click", () => clearNoteForm(true));
   $("#noteSearch").addEventListener("input", renderNotes);
+  // 새 메모를 쓰는 중이면(수정 중이 아니면) 입력할 때마다 임시 저장한다.
+  for (const field of [$("#noteTitle"), $("#noteBody")]) {
+    field.addEventListener("input", () => {
+      if (state.editingNoteId) return;
+      const title = $("#noteTitle").value;
+      const body = $("#noteBody").value;
+      writeLocalJson(STORAGE.noteDraft, title.trim() || body.trim() ? { title, body } : null);
+    });
+  }
+  clearNoteForm(false);
   renderNotes();
 }
 
+// 새 메모 칸으로 돌아갈 때, 쓰다 만 내용이 있으면 다시 채워 둔다.
 function clearNoteForm(focus) {
   state.editingNoteId = "";
-  $("#noteTitle").value = "";
-  $("#noteBody").value = "";
-  $("#noteFormTitle").textContent = "새 메모";
+  const draft = readLocalJson(STORAGE.noteDraft, null);
+  $("#noteTitle").value = typeof draft?.title === "string" ? draft.title : "";
+  $("#noteBody").value = typeof draft?.body === "string" ? draft.body : "";
+  $("#noteFormTitle").textContent = draft ? "새 메모 · 쓰던 내용을 이어서 써요" : "새 메모";
   $("#newNoteButton").hidden = true;
   if (focus) $("#noteTitle").focus();
 }
@@ -452,7 +486,11 @@ function renderNotes() {
         if (state.editingNoteId === note.id) clearNoteForm(false);
         save(STORAGE.notes, state.notes);
         renderNotes();
-        status("메모를 삭제했습니다.");
+        undoable(`‘${note.title}’ 메모를 삭제했습니다.`, () => {
+          state.notes = [note, ...state.notes.filter((entry) => entry.id !== note.id)];
+          save(STORAGE.notes, state.notes);
+          renderNotes();
+        });
       })
     );
 
@@ -527,8 +565,19 @@ function save(keyName, value) {
 function status(message, error = false) {
   const node = $("#toolsStatus");
   node.textContent = message;
+  node.classList.remove("hidden");
   node.setAttribute("role", error ? "alert" : "status");
   node.classList.toggle("error", error);
+}
+
+// 지운 직후 "되돌리기" 버튼을 붙여 실수로 지운 것을 되살릴 수 있게 한다.
+function undoable(message, restore) {
+  const node = $("#toolsStatus");
+  node.setAttribute("role", "status");
+  showUndoMessage(node, message, () => {
+    restore();
+    status("되돌렸습니다.");
+  });
 }
 
 function button(text, handler) {

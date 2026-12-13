@@ -36,8 +36,9 @@ test("home recommends without login or storage panels and shows no errors", asyn
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await expect(page.locator("#dbStatus")).toHaveText("저장 없이 사용");
   for (const selector of [".auth-panel", ".pantry-panel", ".history-panel"]) await expect(page.locator(selector)).toBeHidden();
+  // 정상 동작 중에는 서버·DB 상태를 사용자에게 보여 주지 않는다.
+  await expect(page.locator("#serviceNotice")).toBeHidden();
 
   await page.locator("#demoButton").click();
   await page.locator("#recommendForm button[type=submit]").click();

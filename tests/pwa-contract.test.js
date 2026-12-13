@@ -51,13 +51,20 @@ after(async () => {
 
 describe("online-only PWA contract", () => {
   test("Pages API clients load runtime configuration and include cross-origin credentials", async () => {
-    for (const pageName of ["index.html", "login.html", "register.html", "me.html"]) {
+    for (const pageName of ["index.html", "me.html"]) {
       const html = await readFile(path.join(publicDirectory, pageName), "utf8");
       assert.match(html, /runtime-config\.js/);
-      assert.ok(html.indexOf("runtime-config.js") < html.search(/(?:app|auth|me)\.js/), `${pageName} must load runtime config before its API client`);
+      assert.ok(html.indexOf("runtime-config.js") < html.search(/(?:app|me)\.js/), `${pageName} must load runtime config before its API client`);
     }
 
-    for (const scriptName of ["app.js", "auth.js", "me.js"]) {
+    // 예전 로그인·회원가입 화면은 정적 배포에서도 내 정보 화면으로 보낸다(메뉴가 다른 화면이 따로 열리지 않게).
+    for (const [pageName, target] of [["login.html", "./me.html#login"], ["register.html", "./me.html#register"]]) {
+      const html = await readFile(path.join(publicDirectory, pageName), "utf8");
+      assert.ok(html.includes(`http-equiv="refresh" content="0; url=${target}"`), `${pageName} must redirect to ${target}`);
+      assert.doesNotMatch(html, /<script/);
+    }
+
+    for (const scriptName of ["app.js", "me.js"]) {
       const source = await readFile(path.join(publicDirectory, scriptName), "utf8");
       assert.match(source, /window\.NAENGTEOL_API_BASE_URL/);
       assert.doesNotMatch(source, /credentials:\s*[\"']same-origin[\"']/);
