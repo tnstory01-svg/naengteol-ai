@@ -198,6 +198,14 @@ async function submitForm(form, endpoint, success, guestMutation, payload = form
     }
     await loadAccountData();
   } catch (error) {
+    // 상식: 이미 가입된 이메일로 가입하려 하면 로그인 칸으로 옮기고 이메일을 채워 둔다.
+    if (form === registerForm && error?.status === 409) {
+      showForm("login");
+      $("#loginEmail").value = payload.email || "";
+      $("#loginPassword").focus();
+      setStatus("이미 가입된 이메일이에요. 비밀번호를 넣고 로그인해 주세요.");
+      return;
+    }
     setStatus(formatApiError(error), true);
   } finally {
     setFormLoading(form, false);

@@ -212,7 +212,10 @@ function renderMenu(item, cuisine) {
       <span>${escapeHtml(item.major.label)} / ${escapeHtml(item.medium.label)}</span>
     </div>
     <p>${escapeHtml(item.details.summary)}</p>
-    <a class="text-link" href="${escapeAttr(detailBase)}">${escapeHtml(item.name)} 보관법과 전체 요리 보기</a>`;
+    <div class="button-row">
+      <a class="primary-button link-button" href="./?add=${encodeURIComponent(item.name)}">${escapeHtml(item.name)} 담고 냉장고 털기</a>
+      <a class="text-link" href="${escapeAttr(detailBase)}">보관법과 전체 요리 보기</a>
+    </div>`;
 
   elements.menuList.innerHTML = recipesFor(item, cuisine.id).map((recipe) => `
     <article class="mini-recipe-card catalog-menu-card">

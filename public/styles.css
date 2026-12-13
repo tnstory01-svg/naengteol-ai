@@ -2533,6 +2533,34 @@ button.drill-crumb:hover {
   justify-self: stretch;
 }
 
+/* 소비 기한 임박 안내: 경고색(accent) 계열, 담기 제안 버튼을 옆에 둔다. */
+.expiring-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--tomato-soft);
+  color: var(--body);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+/* 저장 재료 목록의 기한 표시(오늘까지 · 내일까지 · 기한 지남) */
+.tag.due {
+  margin-left: 6px;
+  background: var(--tomato-soft);
+  color: var(--danger);
+  vertical-align: middle;
+}
+
+.tag.due.is-past {
+  background: var(--danger);
+  color: #fff;
+}
+
 /* "모두 비우기"처럼 위험하지 않은 보조 동작: 빨간 삭제 버튼과 구분한다. */
 .plain-button {
   min-height: 44px;
@@ -2562,6 +2590,11 @@ button.drill-crumb:hover {
 /* 결과가 나오기 전(리포트 숨김)에는 메뉴 칸이 한 줄을 다 쓴다. */
 .home-flow .report-panel[hidden] + .results-section {
   grid-column: 1 / -1;
+}
+
+.recipe-card .add-missing {
+  justify-self: start;
+  min-height: 44px;
 }
 
 .recipe-missing {
@@ -2784,6 +2817,21 @@ button.drill-crumb:hover {
 
 .ingredient-recipe-card {
   scroll-margin-top: 16px;
+}
+
+.add-to-fridge {
+  justify-self: start;
+  margin: 4px 0 8px;
+}
+
+.add-to-fridge,
+.catalog-tree .selected-summary .link-button {
+  white-space: normal;
+  text-align: center;
+}
+
+.catalog-tree .selected-summary .button-row {
+  align-items: center;
 }
 
 .ingredient-recipe-card.is-target {

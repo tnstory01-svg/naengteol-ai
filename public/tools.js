@@ -16,15 +16,18 @@
 // [UX 원칙]
 // - No Memorizing / No Change: 주소에 탭이 없으면 마지막으로 쓴 탭을 연다(매번 장바구니에서 다시 옮겨 가지 않게).
 // - No Misguidance: 물건·메모 삭제와 "체크 전체 해제"는 바로 지우되 "되돌리기"를 준다. 안내는 화면 위에 붙어 따라온다.
+// - Care about Users: 쓰던 새 메모는 저장 버튼을 누르지 않아도 이 브라우저에 임시로 남겨, 탭·화면을 옮겨도 이어 쓴다.
 
 import { SHOPPING_CATEGORIES, createShoppingLinks } from "./shopping-catalog.js";
+import { SHOPPING_LIST_KEY } from "./shared/shopping-list.js";
 import { initChatPanel, initSupportWidget } from "./support-chat.js";
 import { escapeHtml, escapeAttr, formatDateTime, normalizeText, freshKey, readLocalJson, showUndoMessage, writeLocalJson } from "./shared/ui-utils.js";
 
 const STORAGE = {
-  shopping: "naengteol.shopping.v1", // 직접 추가한 물건(현재 버전)
+  shopping: SHOPPING_LIST_KEY, // 직접 추가한 물건(현재 버전). 홈 메뉴 카드의 "없는 재료 담기"도 여기에 더한다.
   notes: "naengteol.notes.v1", // 메모(현재 버전)
   basket: "naengteol.basket.v1", // 체크리스트에서 고른 필수품 id
+  noteDraft: "naengteol.notes.draft.v1", // 아직 저장하지 않은 새 메모(제목·내용)
   // 2026-07 이전 버전이 쓰던 키. 처음 한 번만 현재 키로 옮기고 지운다.
   legacyNotes: "fridge_ingredients_notes",
   legacyBasket: "fridge_ingredients_basket"
@@ -398,6 +401,7 @@ function initNotes() {
     };
     state.notes = [record, ...state.notes.filter((note) => note.id !== record.id)];
     save(STORAGE.notes, state.notes);
+    if (!existing) writeLocalJson(STORAGE.noteDraft, null);
     clearNoteForm(false);
     renderNotes();
     status(existing ? "메모를 수정했습니다." : "메모를 저장했습니다.");
@@ -405,14 +409,26 @@ function initNotes() {
 
   $("#newNoteButton").addEventListener("click", () => clearNoteForm(true));
   $("#noteSearch").addEventListener("input", renderNotes);
+  // 새 메모를 쓰는 중이면(수정 중이 아니면) 입력할 때마다 임시 저장한다.
+  for (const field of [$("#noteTitle"), $("#noteBody")]) {
+    field.addEventListener("input", () => {
+      if (state.editingNoteId) return;
+      const title = $("#noteTitle").value;
+      const body = $("#noteBody").value;
+      writeLocalJson(STORAGE.noteDraft, title.trim() || body.trim() ? { title, body } : null);
+    });
+  }
+  clearNoteForm(false);
   renderNotes();
 }
 
+// 새 메모 칸으로 돌아갈 때, 쓰다 만 내용이 있으면 다시 채워 둔다.
 function clearNoteForm(focus) {
   state.editingNoteId = "";
-  $("#noteTitle").value = "";
-  $("#noteBody").value = "";
-  $("#noteFormTitle").textContent = "새 메모";
+  const draft = readLocalJson(STORAGE.noteDraft, null);
+  $("#noteTitle").value = typeof draft?.title === "string" ? draft.title : "";
+  $("#noteBody").value = typeof draft?.body === "string" ? draft.body : "";
+  $("#noteFormTitle").textContent = draft ? "새 메모 · 쓰던 내용을 이어서 써요" : "새 메모";
   $("#newNoteButton").hidden = true;
   if (focus) $("#noteTitle").focus();
 }

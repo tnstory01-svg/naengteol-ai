@@ -9,14 +9,25 @@
  * - No Misguidance: 눌러도 실패하는 버튼을 만들지 않고, 재료를 지우면 "되돌리기"를 준다.
  * - No Useless Info: 서버·DB·AI 상태 배지는 없앴다. 문제가 있을 때만 사용자 말로 알린다.
  * - No Forced Choice: 재료 칩은 "담기/빼기" 한 동작뿐이고, 2단계 조건은 건너뛰고 바로 메뉴를 찾을 수 있다.
+ *
+ * [긍정적 요소 — DESIGN.md "사용자를 배려하는 4원칙"]
+ * - Care about Users: 찾은 메뉴와 고른 메뉴를 이 탭에 기억해, 도감·생활도구에 다녀와도 결과가 그대로 있다.
+ *   인사말은 지금 시간(아침·점심·저녁·늦은 밤)에 맞춘다.
+ * - Look ahead: 소비 기한이 임박한 재료를 먼저 알려 주고 담기를 제안한다. 기한 없이 저장하면 권장 소비 기한을
+ *   한 번에 넣을 수 있게 제안한다. 재료 이름은 도감 이름으로 자동 완성된다.
+ * - Common sense: 기한이 지난 재료는 자동으로 담지 않는다. "계란 김치 밥"처럼 띄어 써도, "계란 2개"처럼 수량을
+ *   붙여도 재료로 알아듣는다. Ctrl(⌘)+Enter로 바로 메뉴를 찾는다.
+ * - Adapt to the context: 재료 도감에서 "냉장고 털기에 담기"로 들어오면(?add=) 그 재료를 담은 채로 시작한다.
  */
 
-import { FOOD_CATALOG as CATEGORY_DATA, ingredientNamesMatch } from "./food-catalog.js";
+import { FOOD_CATALOG as CATEGORY_DATA, getCatalogIngredientNames, ingredientNamesMatch } from "./food-catalog.js";
 import { createAdminPanel } from "./home/admin-panel.js";
 import { createCategoryExplorer, getDefaultExplorerSelection } from "./home/explorer.js";
 import { createRecommendationView } from "./home/recommendations.js";
 import { createApiClient, formatApiError } from "./shared/api-client.js";
 import {
+  daysUntil,
+  dueLabel,
   escapeAttr,
   escapeHtml,
   formatDate,
@@ -26,13 +37,17 @@ import {
   isFirstTime,
   parseHistorySnapshot,
   readLocalJson,
+  readSessionJson,
   replayAnimation,
   scrollToStep,
   setFormLoading,
   setStatusMessage,
+  showActionMessage,
   showUndoMessage,
   splitIngredientText,
-  writeLocalJson
+  uniqueValues,
+  writeLocalJson,
+  writeSessionJson
 } from "./shared/ui-utils.js";
 
 if ("serviceWorker" in navigator) {
@@ -85,6 +100,10 @@ const pickedCount = document.querySelector("#pickedCount");
 const pickedSource = document.querySelector("#pickedSource");
 const pickedStatus = document.querySelector("#pickedStatus");
 const clearPickedButton = document.querySelector("#clearPickedButton");
+const pickedTray = document.querySelector("#pickedTray");
+const expiringHint = document.querySelector("#expiringHint");
+const heroTitle = document.querySelector(".hero h1");
+const ingredientNameOptions = document.querySelector("#ingredientNameOptions");
 const resultsStep = document.querySelector("#step-results");
 const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
@@ -92,6 +111,14 @@ const DEDUPED_GET_PATHS = new Set(["/health", "/api/admin/overview"]);
 // 마지막에 담은 재료와 조리 시간을 이 기기에 기억해, 다시 열었을 때 처음부터 고르지 않게 한다.
 const LAST_REQUEST_KEY = "naengteol:last-request";
 const DEMO_INGREDIENTS = "계란, 김치, 두부, 밥, 대파";
+// 이 탭에서 마지막으로 찾은 메뉴와 고른 메뉴. 다른 화면에 다녀와도 결과가 그대로 있게 한다.
+const LAST_RESULT_KEY = "naengteol:last-result";
+// 소비 기한이 이만큼 남았으면 "곧 끝나요"로 먼저 알린다.
+const EXPIRING_SOON_DAYS = 2;
+const CATALOG_INGREDIENT_NAMES = getCatalogIngredientNames();
+const STORAGE_METHOD_LABELS = Object.freeze({ refrigerated: "냉장", frozen: "냉동", room_temp: "실온" });
+// "계란 2개"의 "2개"처럼 수량만 있는 조각은 재료로 보지 않는다.
+const QUANTITY_ONLY = /^[\d.,/]+\s*(개|g|kg|ml|l|팩|봉|봉지|인분|모|알|줄|장|컵|큰술|작은술|캔|병|단|쪽|포기)?$/i;
 
 const state = {
   authenticated: false,
@@ -132,7 +159,8 @@ const recommendations = createRecommendationView({
   state,
   apiFetch,
   showMessage,
-  refreshHistory
+  refreshHistory,
+  onRecipeSelected: rememberSelectedRecipe
 });
 
 const explorer = createCategoryExplorer({
@@ -165,9 +193,17 @@ const adminPanel = createAdminPanel({
 });
 
 bindEvents();
+greetByMealTime();
+fillIngredientNameOptions();
 restoreLastRequest();
+const addedFromCatalog = applyAddFromUrl();
 explorer.render();
 renderPicked();
+restoreLastResult();
+if (addedFromCatalog) {
+  // 도감에서 담아 왔으면 담은 재료 칸을 바로 보여 준다.
+  requestAnimationFrame(() => scrollToStep(pickedTray, { force: true, prefersReducedMotion }));
+}
 // 서버 상태(/health)를 먼저 확인한다. DB를 쓰지 않는 배포에서는 게스트 세션·로그인 확인을
 // 건너뛰고 로그인·재료 저장·기록 칸을 숨긴다. 추천은 그대로 쓸 수 있다.
 await hydrateHealth();
@@ -225,6 +261,23 @@ function bindEvents() {
     pickedSource.hidden = true;
     renderPicked();
   });
+  // 여러 줄 입력란에서도 Ctrl(⌘)+Enter로 바로 메뉴를 찾는다.
+  ingredientsInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  // 곧 기한이 끝나는 재료를 한 번에 담는다.
+  expiringHint.addEventListener("click", (event) => {
+    if (!event.target.closest("[data-add-expiring]")) {
+      return;
+    }
+    const names = expiringItems().map((item) => item.name);
+    const added = addIngredients(names);
+    setPickedStatus(added ? `기한이 임박한 재료 ${added}개를 담았습니다.` : "기한이 임박한 재료는 이미 담겨 있습니다.");
+  });
   maxCookTimeSelect.addEventListener("change", saveLastRequest);
 
   pickedList.addEventListener("click", (event) => {
@@ -254,7 +307,44 @@ function bindEvents() {
 /* ───────────── 담은 재료(입력란이 유일한 원본) ───────────── */
 
 function readIngredients() {
-  return splitIngredientText(ingredientsInput.value);
+  return parseIngredientInput(ingredientsInput.value);
+}
+
+/**
+ * 사람이 적는 방식 그대로 재료를 알아듣는다.
+ * - 쉼표·줄바꿈·가운뎃점·빗금으로 나눈다.
+ * - 쉼표 없이 띄어 쓴 "계란 김치 밥"은 나눠 읽되, "냉동 만두"처럼 도감에 있는 이름은 한 재료로 둔다.
+ * - "2개" 같은 수량만 있는 조각은 뺀다.
+ */
+function parseIngredientInput(text) {
+  const tokens = splitIngredientText(String(text ?? "").replace(/[·/、]/g, ","));
+  return uniqueValues(tokens.flatMap((token) => {
+    if (!/\s/.test(token) || isCatalogName(token)) {
+      return [token];
+    }
+    return mergeCatalogWords(token.split(/\s+/).filter((part) => part && !QUANTITY_ONLY.test(part)));
+  }).filter((token) => token && !QUANTITY_ONLY.test(token)));
+}
+
+function isCatalogName(value) {
+  return CATALOG_INGREDIENT_NAMES.some((name) => ingredientNamesMatch(name, value));
+}
+
+/**
+ * 띄어 쓴 낱말 중 이어 붙이면 도감 재료가 되는 두 낱말("냉동 만두")은 한 재료로 묶는다.
+ */
+function mergeCatalogWords(words) {
+  const result = [];
+  for (let index = 0; index < words.length; index += 1) {
+    const pair = index + 1 < words.length ? `${words[index]} ${words[index + 1]}` : "";
+    if (pair && isCatalogName(pair)) {
+      result.push(pair);
+      index += 1;
+    } else {
+      result.push(words[index]);
+    }
+  }
+  return result;
 }
 
 /**
@@ -313,7 +403,117 @@ function renderPicked() {
   requestCategoryButton.disabled = list.length === 0;
   demoButton.hidden = list.length > 0;
   explorer.syncPicked();
+  renderExpiringHint();
   saveLastRequest();
+}
+
+/* ───────────── 배려: 시간·기한·이어 보기 ───────────── */
+
+/**
+ * 인사말을 지금 끼니 시간에 맞춘다.
+ */
+function greetByMealTime(now = new Date()) {
+  const hour = now.getHours();
+  const label = hour >= 5 && hour < 10
+    ? "오늘 아침"
+    : hour >= 10 && hour < 15
+      ? "오늘 점심"
+      : hour >= 15 && hour < 21
+        ? "오늘 저녁"
+        : "늦은 밤";
+  heroTitle.innerHTML = `${label}, 냉장고에<br />뭐가 남았나요?`;
+}
+
+/**
+ * 재료 저장 칸에 도감 재료 이름 자동 완성을 붙인다(오타·다른 이름 방지).
+ */
+function fillIngredientNameOptions() {
+  ingredientNameOptions.replaceChildren(...CATALOG_INGREDIENT_NAMES.map((name) => {
+    const option = document.createElement("option");
+    option.value = name;
+    return option;
+  }));
+}
+
+/**
+ * 저장한 재료 중 소비 기한이 오늘~EXPIRING_SOON_DAYS일 안에 끝나는 것(가까운 순). 이미 지난 것은 뺀다.
+ */
+function expiringItems() {
+  return state.pantry
+    .map((item) => ({ ...item, days: daysUntil(item.expiresAt) }))
+    .filter((item) => item.days !== null && item.days >= 0 && item.days <= EXPIRING_SOON_DAYS)
+    .sort((left, right) => left.days - right.days);
+}
+
+/**
+ * 담은 재료 칸 위에 "곧 기한이 끝나는 재료"를 먼저 알려 주고, 아직 안 담았으면 한 번에 담기를 제안한다.
+ */
+function renderExpiringHint() {
+  const soon = expiringItems();
+  if (!soon.length) {
+    expiringHint.hidden = true;
+    expiringHint.replaceChildren();
+    return;
+  }
+  const picked = readIngredients();
+  const notPicked = soon.filter((item) => !picked.some((entry) => ingredientNamesMatch(entry, item.name)));
+  const names = soon.map((item) => `${escapeHtml(item.name)}(${dueLabel(item.days)})`).join(", ");
+  expiringHint.innerHTML = notPicked.length
+    ? `<span>곧 기한이 끝나요: ${names}</span> <button type="button" class="undo-button" data-add-expiring>먼저 담기</button>`
+    : `<span>곧 기한이 끝나는 ${names}이(가) 담겨 있어요. 이 재료를 쓰는 메뉴부터 골라 보세요.</span>`;
+  expiringHint.hidden = false;
+}
+
+/**
+ * 재료 도감에서 "냉장고 털기에 담기"로 들어온 경우(?add=재료) 그 재료를 담고 주소를 정리한다.
+ * 정해진 순서(① 분류 → ③ 재료)를 거치지 않아도 같은 결과가 되게 한다.
+ */
+function applyAddFromUrl() {
+  const url = new URL(window.location.href);
+  const names = uniqueValues(url.searchParams.getAll("add").map((name) => name.slice(0, 40))).slice(0, 10);
+  if (!names.length) {
+    return false;
+  }
+  url.searchParams.delete("add");
+  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  const added = addIngredients(names);
+  pickedSource.textContent = added
+    ? `재료 도감에서 ${names.join(", ")}을(를) 담아 왔어요. 다른 재료도 더 담아 보세요.`
+    : `${names.join(", ")}은(는) 이미 담겨 있어요.`;
+  pickedSource.hidden = false;
+  return true;
+}
+
+function sameIngredients(left, right) {
+  return Array.isArray(left) && left.length === right.length && left.every((name, index) => name === right[index]);
+}
+
+/**
+ * 이 탭에서 마지막으로 찾은 메뉴를 되살린다. 재료가 그때와 같을 때만 보여 준다(다른 재료의 결과를 섞지 않음).
+ */
+function restoreLastResult() {
+  const saved = readSessionJson(LAST_RESULT_KEY, null);
+  if (!saved?.data?.recipes?.length || !sameIngredients(saved.ingredients, readIngredients())) {
+    return;
+  }
+  recommendations.renderRecommendation(saved.data);
+  for (const recipeId of Array.isArray(saved.selected) ? saved.selected : []) {
+    recommendations.markSelected(recipeId);
+  }
+  showMessage("아까 찾아 둔 메뉴예요. 재료를 바꿨다면 ‘메뉴 찾기’로 새로 찾아 주세요.", false);
+}
+
+function rememberLastResult(data) {
+  writeSessionJson(LAST_RESULT_KEY, { ingredients: readIngredients(), data, selected: [] });
+}
+
+function rememberSelectedRecipe(recipeId) {
+  const saved = readSessionJson(LAST_RESULT_KEY, null);
+  if (!saved || !recipeId) {
+    return;
+  }
+  saved.selected = uniqueValues([...(Array.isArray(saved.selected) ? saved.selected : []), String(recipeId)]);
+  writeSessionJson(LAST_RESULT_KEY, saved);
 }
 
 function setPickedStatus(text) {
@@ -350,12 +550,23 @@ function restoreLastRequest() {
  * 입력란이 비어 있고 저장해 둔 냉장고 재료가 있으면 그 재료로 채운다.
  */
 function fillFromPantryIfEmpty() {
-  if (readIngredients().length || !state.pantry.length) {
+  // 기한이 지난 재료는 담지 않고, 기한이 가까운 재료부터 앞에 둔다.
+  const usable = sortPantryByDue(state.pantry).filter((item) => (item.days ?? 0) >= 0);
+  if (readIngredients().length || !usable.length) {
     return;
   }
-  writeIngredients(splitIngredientText(state.pantry.map((item) => item.name).join(",")));
-  pickedSource.textContent = "저장해 둔 냉장고 재료를 담아 두었어요. 필요 없는 재료는 눌러서 빼세요.";
+  writeIngredients(parseIngredientInput(usable.map((item) => item.name).join(",")));
+  pickedSource.textContent = "저장해 둔 냉장고 재료를 기한이 가까운 순서로 담아 두었어요. 필요 없는 재료는 눌러서 빼세요.";
   pickedSource.hidden = false;
+}
+
+/**
+ * 저장 재료를 소비 기한이 가까운 순서로 정렬한다(기한 없는 재료는 뒤로). days 필드를 붙여 돌려준다.
+ */
+function sortPantryByDue(items) {
+  return items
+    .map((item) => ({ ...item, days: daysUntil(item.expiresAt) }))
+    .sort((left, right) => (left.days ?? Infinity) - (right.days ?? Infinity));
 }
 
 /**
@@ -465,7 +676,7 @@ async function createPantryItem() {
   const payload = formPayload(pantryForm);
   setFormLoading(pantryForm, true);
   try {
-    await apiFetch("/api/pantry", {
+    const data = await apiFetch("/api/pantry", {
       method: "POST",
       body: JSON.stringify(payload)
     });
@@ -475,12 +686,45 @@ async function createPantryItem() {
     const loginHint = !state.authenticated && isFirstTime("naengteol:hint:pantry-login")
       ? " 다른 기기에서도 보려면 내 정보에서 로그인하세요."
       : "";
+    const days = daysUntil(payload.expiresAt);
+    if (days !== null && days < 0) {
+      // 상식: 이미 지난 날짜면 저장은 하되 먹기 전에 확인하라고 알린다.
+      setPantryStatus(`${payload.name}을(를) 저장했습니다. 소비 기한이 이미 지났어요. 먹기 전에 상태를 확인하세요.${loginHint}`, true);
+      return;
+    }
+    const hint = data?.shelfLifeHint;
+    if (hint?.suggestedExpiresAt && data?.item?.id) {
+      // 미리 챙기기: 기한 없이 저장하면 권장 소비 기한을 한 번에 넣을 수 있게 제안한다(무시해도 된다).
+      offerSuggestedExpiry(data.item, hint, loginHint);
+      return;
+    }
     setPantryStatus(`${payload.name}을(를) 저장했습니다.${loginHint}`, false);
   } catch (error) {
     setPantryStatus(formatApiError(error), true);
   } finally {
     setFormLoading(pantryForm, false);
   }
+}
+
+/**
+ * 공공 소비기한 정보로 권장 소비 기한을 제안한다. "넣기"를 누르면 그 날짜로 바로 저장한다.
+ */
+function offerSuggestedExpiry(item, hint, loginHint = "") {
+  const method = STORAGE_METHOD_LABELS[hint.storageMethod] || "";
+  const tip = hint.storageTip ? ` ${hint.storageTip}` : "";
+  const text = `${item.name}을(를) 저장했습니다. 보통 ${method ? `${method} ` : ""}${hint.recommendedShelfLifeDays}일쯤 두고 먹어요.${tip} 소비 기한을 ${formatDate(hint.suggestedExpiresAt)}로 넣을까요?${loginHint}`;
+  showActionMessage(pantryStatus, text, async () => {
+    try {
+      await apiFetch(`/api/pantry/${encodeURIComponent(item.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ expiresAt: hint.suggestedExpiresAt })
+      });
+      await refreshPantry();
+      setPantryStatus(`${item.name}의 소비 기한을 ${formatDate(hint.suggestedExpiresAt)}로 넣었습니다.`, false);
+    } catch (error) {
+      setPantryStatus(formatApiError(error), true);
+    }
+  }, { label: "넣기" });
 }
 
 /**
@@ -537,7 +781,8 @@ async function refreshHistory() {
 async function requestRecommendation() {
   // setFormLoading이 필드를 비활성화하기 전에 폼 값을 먼저 읽는다.
   const payload = formPayload(form);
-  const ingredientsText = String(payload.ingredientsText || "");
+  // 띄어 쓰거나 수량을 붙여 적어도 알아들은 그대로(쉼표로 정리해) 보낸다.
+  const ingredientsText = readIngredients().join(", ");
   const preferences = {
     goal: payload.goal,
     servings: Number(payload.servings),
@@ -562,6 +807,7 @@ async function requestRecommendation() {
 
     recommendations.renderRecommendation(data);
     saveLastRequest();
+    rememberLastResult(data);
     // 톱다운 흐름: 결과가 나오면 다음 단계(3. 메뉴 보기)로 내려간다.
     scrollToStep(resultsStep, { force: true, prefersReducedMotion });
     if (state.authenticated) {
@@ -633,22 +879,27 @@ function renderAuth() {
 function renderPantry() {
   usePantryButton.disabled = state.pantry.length === 0;
   pantryList.innerHTML = "";
+  renderExpiringHint();
 
   if (!state.pantry.length) {
     pantryList.innerHTML = '<span class="empty-state">아직 저장된 재료가 없습니다.</span>';
     return;
   }
 
-  for (const item of state.pantry) {
+  // 소비 기한이 가까운 재료가 위로 온다. 임박·지난 재료에는 표시를 붙인다.
+  for (const item of sortPantryByDue(state.pantry)) {
     const row = document.createElement("div");
     row.className = "data-row";
     const expiresLabel = formatDate(item.expiresAt);
     const meta = [item.quantity, expiresLabel ? `소비 기한 ${expiresLabel}` : ""]
       .filter(Boolean)
       .join(" · ");
+    const due = item.days !== null && item.days <= EXPIRING_SOON_DAYS
+      ? `<span class="tag due ${item.days < 0 ? "is-past" : ""}">${dueLabel(item.days)}</span>`
+      : "";
     row.innerHTML = `
       <div>
-        <strong>${renderIngredientLink(item.name)}</strong>
+        <strong>${renderIngredientLink(item.name)} ${due}</strong>
         <span>${escapeHtml(meta || "수량 미입력")}</span>
       </div>
       <button type="button" class="text-button" data-delete-pantry="${escapeAttr(item.id)}">삭제</button>

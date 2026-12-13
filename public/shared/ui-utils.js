@@ -186,6 +186,14 @@ export function parseHistorySnapshot(entry) {
  * 다른 안내가 같은 자리를 덮어쓰면(textContent) 버튼도 함께 사라진다.
  */
 export function showUndoMessage(element, text, onUndo, { label = "되돌리기" } = {}) {
+  showActionMessage(element, text, onUndo, { label, className: "undo-button" });
+}
+
+/**
+ * 안내 문구 옆에 한 번 누르면 되는 제안 버튼을 붙인다(예: 권장 소비 기한 "넣기").
+ * 무시해도 아무 일도 일어나지 않는다. 고르기를 강요하지 않는 제안이다.
+ */
+export function showActionMessage(element, text, onAction, { label, className = "undo-button" } = {}) {
   if (!element) {
     return;
   }
@@ -193,12 +201,12 @@ export function showUndoMessage(element, text, onUndo, { label = "되돌리기" 
   copy.textContent = `${text} `;
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "undo-button";
+  button.className = className;
   button.textContent = label;
   button.addEventListener("click", () => {
     element.replaceChildren();
     element.classList.add("hidden");
-    onUndo();
+    onAction();
   }, { once: true });
   element.replaceChildren(copy, button);
   element.classList.remove("hidden", "error");
@@ -242,6 +250,65 @@ export function writeLocalJson(key, value) {
   } catch {
     return false;
   }
+}
+
+/**
+ * 이 탭(세션)에만 남기는 JSON 값을 읽는다. 다른 화면에 다녀와도 이어지게 할 때 쓴다.
+ */
+export function readSessionJson(key, fallback = null) {
+  try {
+    const raw = globalThis.sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * 값을 이 탭(세션)에만 JSON으로 저장한다. 저장소를 못 써도 화면 동작은 멈추지 않는다.
+ */
+export function writeSessionJson(key, value) {
+  try {
+    globalThis.sessionStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 소비 기한(YYYY-MM-DD)까지 남은 날 수. 오늘이면 0, 지났으면 음수, 날짜가 없거나 잘못됐으면 null.
+ */
+export function daysUntil(value, now = new Date()) {
+  const raw = String(value ?? "").trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return null;
+  }
+  const target = new Date(`${raw}T00:00:00`);
+  if (Number.isNaN(target.getTime())) {
+    return null;
+  }
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((target.getTime() - today.getTime()) / 86_400_000);
+}
+
+/**
+ * 남은 날 수를 사람이 읽는 말로 바꾼다(기한 지남 · 오늘까지 · 내일까지 · D-3).
+ */
+export function dueLabel(days) {
+  if (days === null || days === undefined) {
+    return "";
+  }
+  if (days < 0) {
+    return "기한 지남";
+  }
+  if (days === 0) {
+    return "오늘까지";
+  }
+  if (days === 1) {
+    return "내일까지";
+  }
+  return `D-${days}`;
 }
 
 /**

@@ -7,10 +7,13 @@
  *   분량·조리 순서·출처·주의 문구는 "재료와 조리법 보기"를 눌렀을 때만 펼친다(No Useless Info).
  * - 결과 안내에는 내부 용어(fallback, Groq 등) 없이 요약만 쓴다.
  * - 로그인 권유는 이 브라우저에서 한 번만 보여 준다.
+ * - [Look ahead] 없는 재료는 카드에서 바로 장바구니(생활도구)로 보낸다. 장 볼 목록을 다시 적지 않게 한다.
+ * - [Care about Users] 고른 메뉴는 onRecipeSelected로 알려, 다른 화면에 다녀와도 "선택 완료"가 유지되게 한다.
  */
 
 import { FOOD_CATALOG_SOURCES, OPTIONAL_INGREDIENT_NOTE } from "../food-catalog.js";
 import { formatApiError } from "../shared/api-client.js";
+import { addToShoppingList } from "../shared/shopping-list.js";
 import {
   difficultyLabel,
   escapeAttr,
@@ -77,6 +80,7 @@ export function renderRecipes(context, recipes, recommendationId) {
   for (const recipe of recipes) {
     const article = document.createElement("article");
     article.className = "recipe-card";
+    article.dataset.recipeId = recipe.id || "";
 
     const missing = recipe.missingIngredients?.length
       ? recipe.missingIngredients.map(escapeHtml).join(", ")
@@ -101,6 +105,7 @@ export function renderRecipes(context, recipes, recommendationId) {
       </div>
       <p>${escapeHtml(recipe.reason)}</p>
       <p class="recipe-missing"><strong>추가로 확인할 필수 재료</strong> ${missing}</p>
+      ${recipe.missingIngredients?.length ? '<button class="secondary-button compact-button add-missing" type="button">없는 재료 장바구니에 담기</button>' : ""}
       <details class="recipe-details">
         <summary>재료와 조리법 보기</summary>
         <div class="recipe-details-body">
@@ -144,7 +149,39 @@ export function renderRecipes(context, recipes, recommendationId) {
     article.querySelector(".choose-recipe")?.addEventListener("click", () => {
       selectRecipe(context, recommendationId, recipe, article);
     });
+    article.querySelector(".add-missing")?.addEventListener("click", () => {
+      addMissingToShoppingList(recipe, article);
+    });
     elements.recipesContainer.append(article);
+  }
+}
+
+/**
+ * 카드의 "없는 재료"를 생활도구 장바구니에 더하고, 바로 가 볼 수 있는 링크를 카드 안에 보여 준다.
+ */
+export function addMissingToShoppingList(recipe, article) {
+  const status = article.querySelector(".selection-status");
+  const added = addToShoppingList(recipe.missingIngredients || []);
+  status.classList.remove("error");
+  status.innerHTML = `${added ? `없는 재료 ${added}개를 장바구니에 담았어요.` : "없는 재료는 이미 장바구니에 있어요."} <a class="text-link" href="./tools.html#shopping">장바구니 보기</a>`;
+}
+
+/**
+ * 이미 고른 메뉴 카드를 "선택 완료" 상태로 되돌려 놓는다(다른 화면에 다녀온 뒤 결과를 되살릴 때).
+ */
+export function markRecipeSelected(context, recipeId) {
+  const article = [...context.elements.recipesContainer.querySelectorAll(".recipe-card")]
+    .find((card) => card.dataset.recipeId === String(recipeId));
+  const button = article?.querySelector(".choose-recipe");
+  if (!button) {
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "선택 완료";
+  article.querySelector(".selection-status").textContent = "고른 메뉴예요. 재료와 조리법을 펼쳐 두었어요.";
+  const details = article.querySelector(".recipe-details");
+  if (details) {
+    details.open = true;
   }
 }
 
@@ -173,6 +210,7 @@ export async function selectRecipe(context, recommendationId, recipe, article) {
     button.textContent = "선택 완료";
     status.classList.remove("error");
     status.textContent = `${recipe.name} 선택 · 예상 절약 ${formatKrw(recipe.estimatedSavings)}`;
+    context.onRecipeSelected?.(recipe.id);
     return;
   }
 
@@ -189,6 +227,7 @@ export async function selectRecipe(context, recommendationId, recipe, article) {
     });
     status.textContent = `${recipe.name} 선택 완료 · 예상 절약 ${formatKrw(data.recipeSnapshot?.estimatedSavings ?? recipe.estimatedSavings)}`;
     button.textContent = "선택 완료";
+    context.onRecipeSelected?.(recipe.id);
     // 로그인 권유는 이 브라우저에서 처음 한 번만 보여 준다.
     if (!state.authenticated && isFirstTime("naengteol:hint:selection-login")) {
       showMessage("메뉴 선택은 이 기기에 저장되었습니다. 다른 기기에서도 보려면 내 정보에서 로그인하세요.", false);
@@ -273,6 +312,7 @@ export function createRecommendationView(context) {
     renderRecommendation: (data) => renderRecommendation(context, data),
     renderPriorityIngredients: (items) => renderPriorityIngredients(context.elements.priorityIngredients, items),
     renderRecipes: (recipes, recommendationId) => renderRecipes(context, recipes, recommendationId),
-    selectRecipe: (recommendationId, recipe, article) => selectRecipe(context, recommendationId, recipe, article)
+    selectRecipe: (recommendationId, recipe, article) => selectRecipe(context, recommendationId, recipe, article),
+    markSelected: (recipeId) => markRecipeSelected(context, recipeId)
   };
 }

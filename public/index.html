@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="냉장고 털기" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
-    <link rel="stylesheet" href="styles.css?v=ux-1" />
+    <link rel="stylesheet" href="styles.css?v=ux-2" />
     <!-- 스플래시는 첫 화면이 그려지기 전에 결정해야 하므로 head에서 동기로 불러온다. -->
     <script src="splash.js?v=ux-1"></script>
   </head>
@@ -107,6 +107,8 @@
             <button type="button" id="clearPickedButton" class="plain-button" hidden>모두 비우기</button>
           </div>
           <p id="pickedSource" class="muted-copy picked-source" hidden></p>
+          <!-- 저장한 재료 중 소비 기한이 임박한 것을 먼저 알려 준다(renderExpiringHint). -->
+          <p id="expiringHint" class="expiring-hint" role="status" hidden></p>
           <div id="pickedList" class="chip-row picked-list" aria-live="polite"></div>
           <p id="pickedStatus" class="inline-message picked-status hidden" role="status"></p>
           <button type="button" id="requestCategoryButton" class="primary-button picked-submit">담은 재료로 메뉴 찾기</button>
@@ -130,9 +132,11 @@
             id="ingredientsText"
             name="ingredientsText"
             rows="4"
-            placeholder="예: 계란, 김치, 두부, 밥, 대파"
+            placeholder="예: 계란, 김치, 두부, 밥, 대파 (띄어 써도 돼요)"
+            aria-describedby="ingredientsHelp"
             required
           ></textarea>
+          <p id="ingredientsHelp" class="muted-copy field-help">쉼표 없이 띄어 쓰거나 “계란 2개”처럼 적어도 알아들어요. Ctrl+Enter로 바로 찾기.</p>
 
           <div class="form-grid">
             <label>
@@ -258,7 +262,8 @@
         <form id="pantryForm" class="pantry-form">
           <label>
             재료명
-            <input id="pantryName" name="name" type="text" maxlength="80" required />
+            <input id="pantryName" name="name" type="text" maxlength="80" list="ingredientNameOptions" autocomplete="off" required />
+            <datalist id="ingredientNameOptions"></datalist>
           </label>
           <label>
             수량
@@ -356,7 +361,7 @@
     </main>
 
     <script src="runtime-config.js"></script>
-    <script src="app.js?v=ux-1" type="module"></script>
+    <script src="app.js?v=ux-2" type="module"></script>
     <script type="module" src="./support-widget.js"></script>
   </body>
 </html>
