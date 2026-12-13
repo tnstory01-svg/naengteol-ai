@@ -88,6 +88,8 @@ const SESSION_CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
 
 const requestContextCache = new WeakMap();
 let lastSessionCleanupAt = 0;
+// 없는 이메일로 로그인할 때 비교에 쓰는 가짜 비밀번호 해시(처음 필요할 때 한 번만 만든다).
+let dummyPasswordHashPromise = null;
 let sessionCleanupInFlight = null;
 
 const LEGACY_REDIRECTS = new Map([
@@ -737,7 +739,10 @@ async function handleLogin(request, response) {
   }
 
   const userRecord = await db.findUserByEmail(email);
-  const validPassword = userRecord ? await verifyPassword(password, userRecord.passwordHash) : false;
+  // 계정이 없어도 같은 scrypt 검증을 거쳐 응답 시간이 같게 한다(시간 차로 가입 여부를 알아내지 못하게).
+  dummyPasswordHashPromise ||= hashPassword(createSessionToken());
+  const storedHash = userRecord?.passwordHash || (await dummyPasswordHashPromise);
+  const validPassword = (await verifyPassword(password, storedHash)) && Boolean(userRecord);
 
   if (!validPassword) {
     throw new HttpError(401, "이메일 또는 비밀번호가 올바르지 않습니다.");

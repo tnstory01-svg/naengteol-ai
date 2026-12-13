@@ -14,7 +14,7 @@
     "sync:public-data": "node scripts/sync-all-public-data.js",
     "test": "node --test tests/local-db-contract.test.js tests/supabase-db-contract.test.js tests/schema-contract.test.js tests/food-content.test.js",
     "test:browser": "playwright test",
-    "test:api": "node --test tests/api-contract.test.js tests/deployment-contract.test.js tests/chatbot-harness.test.js",
+    "test:api": "node --test tests/api-contract.test.js tests/deployment-contract.test.js tests/chatbot-harness.test.js tests/security-hardening.test.js",
     "test:pwa": "node --test tests/pwa-contract.test.js",
     "test:sql": "node --test tests/sql-security.test.js"
   },
