@@ -141,3 +141,49 @@ test("adapt: starting from the ingredient guide joins the home flow with that in
   await expect(page.locator("#pickedList")).toContainText("계란");
   await expect(page.locator("#pickedList")).toContainText("봉지라면");
 });
+
+test("connected login: the top-right button and the bottom account panel open the same login and come back", async ({ page }, testInfo) => {
+  const email = `connected-${testInfo.project.name}-${Date.now()}@example.com`;
+  const password = "BrowserContract!234";
+  await page.goto("/");
+  const top = page.locator("#accountButton");
+  // 로그아웃 상태: 위 버튼과 아래 계정 칸이 같은 로그인 화면(돌아오기 포함)을 가리킨다.
+  await expect(top).toHaveText("로그인");
+  const loginHref = await top.getAttribute("href");
+  expect(loginHref).toMatch(/me\.html\?next=.+#login$/);
+  await expect(page.locator('#authEntry [data-auth-link="login"]')).toHaveAttribute("href", loginHref);
+
+  // 아래 계정 칸에서 가입하면 홈으로 돌아오고, 위 버튼에 이름이 보인다.
+  await page.locator('#authEntry [data-auth-link="register"]').click();
+  await expect(page).toHaveURL(/me\.html\?next=.+#register$/);
+  await expect(page.locator("#returnLink")).toBeVisible();
+  await page.locator("#registerEmail").fill(email);
+  await page.locator("#registerDisplayName").fill("연결 검증");
+  await page.locator("#registerPassword").fill(password);
+  await page.locator("#registerForm button[type=submit]").click();
+  await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
+  await expect(top).toHaveText("연결 검증");
+  await expect(page.locator("#accountEmail")).toHaveText(email);
+
+  // 아래 칸에서 로그아웃하면 위 버튼도 함께 "로그인"으로 바뀐다.
+  await page.locator("#logoutButton").click();
+  await expect(top).toHaveText("로그인");
+  await expect(page.locator("#authEntry")).toBeVisible();
+
+  // 위 버튼으로 로그인해도 같은 화면을 거쳐 홈으로 돌아온다.
+  await top.click();
+  await expect(page).toHaveURL(/me\.html\?next=.+#login$/);
+  await expect(page.locator("#loginForm")).toBeVisible();
+  await page.locator("#loginEmail").fill(email);
+  await page.locator("#loginPassword").fill(password);
+  await page.locator("#loginForm button[type=submit]").click();
+  await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
+  await expect(top).toHaveText("연결 검증");
+  await expect(page.locator("#sessionPanel")).toBeVisible();
+});
+
+test("connected login: a next address pointing to another site is ignored", async ({ page }) => {
+  await page.goto("/me.html?next=https%3A%2F%2Fexample.com%2F#login");
+  await expect(page.locator("#loginForm")).toBeVisible();
+  await expect(page.locator("#returnLink")).toBeHidden();
+});

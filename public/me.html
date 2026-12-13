@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>내 정보 | 냉털</title>
-  <link rel="stylesheet" href="./styles.css?v=paprika-1">
+  <link rel="stylesheet" href="./styles.css?v=login-1">
 </head>
 <body>
   <header class="site-header">
@@ -17,6 +17,8 @@
   </header>
   <main class="app-shell hub-shell">
     <h1>내 정보</h1>
+    <!-- 홈의 오른쪽 위 버튼이나 계정 칸에서 왔으면(?next=) 돌아가는 길을 보여 준다. -->
+    <a id="returnLink" class="text-link return-link" href="./" hidden>← 하던 곳으로 돌아가기</a>
     <p class="lead-copy">계정, 저장 재료, 실제로 선택한 메뉴를 한 곳에서 관리하세요.</p>
     <p id="hubStatus" class="status-message" role="status" aria-live="polite"></p>
 

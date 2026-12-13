@@ -35,9 +35,33 @@ const $ = (selector) => document.querySelector(selector);
 const loginForm = $("#loginForm");
 const registerForm = $("#registerForm");
 const hubStatus = $("#hubStatus");
+// 홈에서 로그인하러 왔으면 로그인·가입 뒤 그 화면으로 돌려보낸다. 같은 사이트 주소만 받는다(다른 사이트로 보내기 방지).
+const returnUrl = safeReturnUrl(new URLSearchParams(window.location.search).get("next"));
 
 bind();
+if (returnUrl) {
+  $("#returnLink").href = returnUrl;
+  $("#returnLink").hidden = false;
+}
 await hydrate();
+
+/**
+ * ?next= 값을 같은 사이트 안의 주소로만 바꿔 준다. 다른 사이트·내 정보 자신·잘못된 값이면 null.
+ */
+function safeReturnUrl(value) {
+  if (!value) {
+    return null;
+  }
+  try {
+    const url = new URL(value, window.location.href);
+    if (url.origin !== window.location.origin || url.pathname === window.location.pathname) {
+      return null;
+    }
+    return url.href;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * 탭 전환, 로그인·회원가입 폼, 로그아웃, 게스트 데이터 가져오기 이벤트를 연결한다.
@@ -130,7 +154,8 @@ function showForm(kind) {
   const register = kind === "register";
   loginForm.classList.toggle("hidden", register);
   registerForm.classList.toggle("hidden", !register);
-  window.history.replaceState(null, "", `${window.location.pathname}#${register ? "register" : "login"}`);
+  // ?next=(돌아갈 곳)는 남겨 두고 #만 바꾼다.
+  window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${register ? "register" : "login"}`);
 }
 
 /**
@@ -192,6 +217,12 @@ async function submitForm(form, endpoint, success, guestMutation, payload = form
     applySession(data);
     form.reset();
     setStatus(success);
+    const mergeDone = !data.merge || ["completed", "succeeded"].includes(String(data.merge.status).toLowerCase());
+    // 홈에서 왔고 가져오기에 남은 일이 없으면 하던 곳으로 바로 돌아간다(실패한 가져오기는 여기서 다시 시도하게 둔다).
+    if (returnUrl && mergeDone) {
+      window.location.assign(returnUrl);
+      return;
+    }
     if (data.merge) {
       state.mergeKey = payload.guestMergeIdempotencyKey || null;
       renderMerge(data.merge);
