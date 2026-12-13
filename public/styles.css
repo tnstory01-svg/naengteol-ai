@@ -1,27 +1,33 @@
 /*
- * Warm Kitchen 디자인 토큰 (DESIGN.md 참고)
- * getdesign.md의 Airbnb(둥근 카드·단일 그림자 단계)와 Starbucks(따뜻한 크림 바탕·알약 버튼·눌림 모션)
- * 분석을 참고해, 한국어 자취생 냉장고 앱에 맞게 다시 정했다.
+ * Paprika Kitchen 디자인 토큰 (DESIGN.md 참고)
+ * 음식 서비스 조사(DoorDash·Grubhub DESIGN.md, 패스트푸드 브랜드 색 연구)를 따라
+ * 주요 행동색을 초록에서 "토마토(파프리카)" 한 가지로 바꿨다. 따뜻한 크림 바탕·알약 버튼·둥근 카드는 그대로 둔다.
+ * - 주요 행동(버튼 채움·선택 표시)은 --primary 하나만 쓴다. 글자로 쓸 때는 대비가 높은 --primary-strong.
+ * - 경고·기한 임박은 머스터드(--amber), 오류·삭제는 --danger. 파랑·초록은 쓰지 않는다.
+ * - 글자는 순검정 대신 따뜻한 갈색빛 검정(--ink)을 쓴다(차가운 회색 금지).
  */
 :root {
   color-scheme: light;
-  --bg: #f5f1e8;
+  --bg: #f6f0e7;
   --surface: #ffffff;
-  --surface-soft: #faf7f1;
-  --surface-strong: #f0ebe0;
-  --ink: #222222;
-  --body: #3f3f3f;
-  --muted: #6a6a6a;
-  --line: #e6dfd2;
-  --line-strong: #cfc6b6;
-  --green: #1f7a52;
-  --green-strong: #155e3e;
-  --green-soft: #e3f1e8;
-  --tomato: #e4572e;
-  --tomato-soft: #fdebe3;
-  --gold: #c58a1c;
-  --blue: #3e64a3;
+  --surface-soft: #fbf6f0;
+  --surface-strong: #f2eadf;
+  --ink: #2a211c;
+  --body: #4a3f38;
+  --muted: #6f6259;
+  --line: #eadfd3;
+  --line-strong: #d6c6b6;
+  /* 주요 행동색: 토마토. 흰 글자 대비 4.67:1(AA). */
+  --primary: #d0431a;
+  --primary-strong: #a93412;
+  --primary-soft: #fdebe2;
+  --primary-rgb: 208, 67, 26;
+  /* 머스터드: 경고·기한 임박·강조 */
+  --amber: #8a5a12;
+  --amber-soft: #fdf1d8;
+  --saffron: #e9a23b;
   --danger: #b3261e;
+  --danger-soft: #fde8e6;
   --shadow: 0 0 0 1px rgba(0, 0, 0, 0.02), 0 2px 6px rgba(0, 0, 0, 0.04), 0 4px 8px rgba(0, 0, 0, 0.08);
   --shadow-float: 0 0 6px rgba(0, 0, 0, 0.12), 0 8px 14px rgba(0, 0, 0, 0.12);
   --radius-sm: 10px;
@@ -122,14 +128,14 @@ input:disabled {
 
 .nav-link.active,
 .nav-link:hover {
-  border-color: rgba(33, 110, 78, 0.38);
-  background: rgba(33, 110, 78, 0.1);
-  color: var(--green-strong);
+  border-color: rgba(var(--primary-rgb), 0.38);
+  background: rgba(var(--primary-rgb), 0.1);
+  color: var(--primary-strong);
 }
 
 .eyebrow {
   margin: 0 0 8px;
-  color: var(--green);
+  color: var(--primary-strong);
   font-size: 0.77rem;
   font-weight: 800;
   letter-spacing: 0;
@@ -316,8 +322,8 @@ textarea:focus,
 input:focus,
 select:focus,
 button:focus-visible {
-  border-color: rgba(33, 110, 78, 0.75);
-  box-shadow: 0 0 0 3px rgba(33, 110, 78, 0.13);
+  border-color: rgba(var(--primary-rgb), 0.75);
+  box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.13);
   outline: none;
 }
 
@@ -346,12 +352,12 @@ button:focus-visible {
 }
 
 .primary-button {
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
 }
 
 .primary-button:hover:not(:disabled) {
-  background: var(--green-strong);
+  background: var(--primary-strong);
 }
 
 .secondary-button {
@@ -374,8 +380,8 @@ button:focus-visible {
 
 .text-button {
   min-height: 34px;
-  border: 1px solid rgba(201, 79, 56, 0.25);
-  background: rgba(201, 79, 56, 0.08);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
   color: var(--danger);
   font-size: 0.84rem;
 }
@@ -426,9 +432,9 @@ button:focus-visible {
 
 .category-button.active,
 .category-chip.active {
-  border-color: rgba(33, 110, 78, 0.4);
-  background: rgba(33, 110, 78, 0.1);
-  color: var(--green-strong);
+  border-color: rgba(var(--primary-rgb), 0.4);
+  background: rgba(var(--primary-rgb), 0.1);
+  color: var(--primary-strong);
 }
 
 .category-chip-grid {
@@ -576,9 +582,9 @@ button:focus-visible {
 }
 
 .chat-message.user p {
-  border-color: rgba(33, 110, 78, 0.35);
-  background: rgba(33, 110, 78, 0.1);
-  color: var(--green-strong);
+  border-color: rgba(var(--primary-rgb), 0.35);
+  background: rgba(var(--primary-rgb), 0.1);
+  color: var(--primary-strong);
 }
 
 .chat-suggestions {
@@ -598,10 +604,10 @@ button:focus-visible {
   align-items: center;
   min-height: 28px;
   padding: 4px 8px;
-  border: 1px solid rgba(33, 110, 78, 0.25);
+  border: 1px solid rgba(var(--primary-rgb), 0.25);
   border-radius: 999px;
-  background: rgba(33, 110, 78, 0.08);
-  color: var(--green-strong);
+  background: rgba(var(--primary-rgb), 0.08);
+  color: var(--primary-strong);
   font-size: 0.76rem;
   font-weight: 900;
   text-decoration: none;
@@ -618,7 +624,7 @@ button:focus-visible {
   min-width: 64px;
   min-height: 52px;
   border-radius: 999px;
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
   box-shadow: 0 14px 36px rgba(28, 37, 32, 0.24);
 }
@@ -733,8 +739,8 @@ button:focus-visible {
 
 .shopping-category-toggle[aria-expanded="true"],
 .shopping-group-toggle[aria-expanded="true"] {
-  border-color: rgba(33, 110, 78, 0.38);
-  background: rgba(33, 110, 78, 0.08);
+  border-color: rgba(var(--primary-rgb), 0.38);
+  background: rgba(var(--primary-rgb), 0.08);
 }
 
 .shopping-category-toggle span,
@@ -759,7 +765,7 @@ button:focus-visible {
 .shopping-category-toggle em,
 .shopping-group-toggle em {
   flex: 0 0 auto;
-  color: var(--green-strong);
+  color: var(--primary-strong);
   font-size: 0.8rem;
   font-style: normal;
   font-weight: 900;
@@ -800,7 +806,7 @@ button:focus-visible {
 
 .shopping-group h3 {
   margin-bottom: 0;
-  color: var(--green-strong);
+  color: var(--primary-strong);
 }
 
 .shopping-item {
@@ -850,10 +856,10 @@ button:focus-visible {
   align-items: center;
   min-height: 30px;
   padding: 4px 8px;
-  border: 1px solid rgba(65, 105, 168, 0.2);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(65, 105, 168, 0.08);
-  color: var(--blue);
+  background: var(--surface-strong);
+  color: var(--body);
   font-size: 0.78rem;
   font-weight: 900;
   text-decoration: none;
@@ -878,9 +884,9 @@ button:focus-visible {
 }
 
 .tip-filter.active {
-  border-color: rgba(33, 110, 78, 0.4);
-  background: rgba(33, 110, 78, 0.1);
-  color: var(--green-strong);
+  border-color: rgba(var(--primary-rgb), 0.4);
+  background: rgba(var(--primary-rgb), 0.1);
+  color: var(--primary-strong);
 }
 
 .tips-grid {
@@ -919,10 +925,10 @@ button:focus-visible {
   width: fit-content;
   min-height: 26px;
   padding: 4px 8px;
-  border: 1px solid rgba(33, 110, 78, 0.22);
+  border: 1px solid rgba(var(--primary-rgb), 0.22);
   border-radius: 999px;
-  background: rgba(33, 110, 78, 0.08);
-  color: var(--green-strong);
+  background: rgba(var(--primary-rgb), 0.08);
+  color: var(--primary-strong);
   font-size: 0.76rem;
   font-weight: 900;
 }
@@ -947,10 +953,10 @@ button:focus-visible {
   align-items: center;
   min-height: 30px;
   padding: 4px 8px;
-  border: 1px solid rgba(65, 105, 168, 0.2);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(65, 105, 168, 0.08);
-  color: var(--blue);
+  background: var(--surface-strong);
+  color: var(--body);
   font-size: 0.78rem;
   font-weight: 900;
   text-decoration: none;
@@ -1048,8 +1054,8 @@ button:focus-visible {
 }
 
 .admin-session-list .blocked {
-  border-color: rgba(201, 79, 56, 0.35);
-  background: rgba(201, 79, 56, 0.08);
+  border-color: rgba(179, 38, 30, 0.3);
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
@@ -1085,7 +1091,7 @@ button:focus-visible {
   height: 12px;
   margin-bottom: 18px;
   border-radius: 999px;
-  background: #e8ece8;
+  background: var(--surface-strong);
 }
 
 .savings-bar span {
@@ -1093,7 +1099,7 @@ button:focus-visible {
   width: 0;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--green), var(--gold), var(--tomato));
+  background: linear-gradient(90deg, var(--saffron), var(--primary));
   transition: width 220ms ease;
 }
 
@@ -1150,8 +1156,8 @@ dd {
 }
 
 .message.error {
-  border-color: rgba(201, 79, 56, 0.4);
-  background: rgba(201, 79, 56, 0.08);
+  border-color: rgba(179, 38, 30, 0.3);
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
@@ -1237,15 +1243,15 @@ dd {
   min-height: 26px;
   padding: 4px 8px;
   border-radius: 999px;
-  background: rgba(65, 105, 168, 0.1);
-  color: var(--blue);
+  background: var(--surface-strong);
+  color: var(--body);
   font-size: 0.78rem;
   font-weight: 800;
 }
 
 .tag.money {
-  background: rgba(33, 110, 78, 0.1);
-  color: var(--green-strong);
+  background: rgba(var(--primary-rgb), 0.1);
+  color: var(--primary-strong);
 }
 
 .recipe-card p {
@@ -1419,7 +1425,7 @@ dd {
 .hub-grid { display: grid; grid-template-columns: 1fr; gap: 1rem; }
 .choose-recipe { width: 100%; min-height: 48px; margin-top: 0.75rem; }
 .selection-status { min-height: 1.5rem; margin-top: 0.5rem; font-size: 0.95rem; }
-.selection-status.error { color: var(--danger, #a32121); }
+.selection-status.error { color: var(--danger); }
 button, .primary-button, .secondary-button, .link-button, input, select { min-height: 44px; }
 @media (min-width: 48rem) { .hub-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 30rem) {
@@ -1475,7 +1481,7 @@ button, .primary-button, .secondary-button, .link-button, input, select { min-he
 .text-link,
 .source-block a,
 .source-links a {
-  color: var(--green-strong);
+  color: var(--primary-strong);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
@@ -1600,16 +1606,16 @@ button, .primary-button, .secondary-button, .link-button, input, select { min-he
 .hub-form { display: grid; gap: 0.75rem; }
 /* 로그인 ↔ 회원가입 전환은 폼 아래 한 줄 링크로 둔다(두 버튼 중 하나를 고르게 하지 않음). */
 .form-switch { margin: 0; color: var(--muted); font-size: 0.9rem; }
-.link-like-button { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--green-strong); font-weight: 800; text-decoration: underline; }
+.link-like-button { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--primary-strong); font-weight: 800; text-decoration: underline; }
 .hub-form { max-width: 32rem; }
 .hub-form input { width: 100%; }
-.status-message.error { color: var(--danger, #a32121); }
+.status-message.error { color: var(--danger); }
 /* 생활도구 안내는 화면을 내려도 위에 붙어 따라온다(목록 아래에서 지워도 "되돌리기"가 보이게). */
 #toolsStatus:not(:empty) { position: sticky; top: 8px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 10px 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow); }
 #mergeSteps, #pantryList, #historyList { padding-inline-start: 1.25rem; }
 
 .tool-list { display: grid; gap: .75rem; padding: 0; list-style: none; }
-.tool-list li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; border-top: 1px solid var(--border,#d8ddd8); padding-top: .75rem; }
+.tool-list li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; border-top: 1px solid var(--line); padding-top: .75rem; }
 .tool-list label { display: flex; align-items: center; gap: .75rem; min-width: 0; }
 .tool-list input[type="checkbox"] { width: 44px; height: 44px; }
 .tool-done { text-decoration: line-through; opacity: .65; }
@@ -1617,8 +1623,8 @@ button, .primary-button, .secondary-button, .link-button, input, select { min-he
 /* ── 생활도구 탭 (복구된 놀곳추천·꿀팁·문의 포함) ── */
 .tool-tabs { display: flex; gap: .5rem; overflow-x: auto; margin: 1rem 0; padding-bottom: .25rem; scrollbar-width: thin; }
 .tool-tab { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); text-decoration: none; font-weight: 600; }
-.tool-tab.active { border-color: var(--green); background: var(--green); color: #fff; }
-.tool-tab:focus-visible { outline: 3px solid rgba(33, 110, 78, .35); outline-offset: 2px; }
+.tool-tab.active { border-color: var(--primary); background: var(--primary); color: #fff; }
+.tool-tab:focus-visible { outline: 3px solid rgba(var(--primary-rgb), .35); outline-offset: 2px; }
 .tool-tab-panel { display: grid; gap: 1rem; }
 .tool-tab-panel:focus { outline: none; }
 .tool-tab-intro h2 { margin: 0; }
@@ -1637,8 +1643,8 @@ button, .primary-button, .secondary-button, .link-button, input, select { min-he
 .note-row .note-select:focus-visible { background: var(--surface-strong); }
 
 /* 챗봇 추천 질문: 이제 눌러서 바로 물어볼 수 있는 버튼 */
-.chat-suggestions button { min-height: 32px; padding: 4px 10px; border: 1px solid rgba(65, 105, 168, 0.25); border-radius: 999px; background: rgba(65, 105, 168, 0.08); color: var(--blue); cursor: pointer; font: inherit; }
-.chat-suggestions button:hover { background: rgba(65, 105, 168, 0.16); }
+.chat-suggestions button { min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-strong); color: var(--body); cursor: pointer; font: inherit; }
+.chat-suggestions button:hover { background: var(--primary-soft); }
 body[data-active-tool="chatbot"] .support-widget { display: none; }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -1671,7 +1677,7 @@ button:active:not(:disabled),
 }
 
 .primary-button {
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
 }
 
@@ -1707,8 +1713,8 @@ input:focus,
 select:focus,
 button:focus-visible,
 a:focus-visible {
-  border-color: var(--green);
-  box-shadow: 0 0 0 3px rgba(31, 122, 82, 0.18);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.18);
   outline: none;
 }
 
@@ -1740,13 +1746,13 @@ a:focus-visible {
 }
 
 .tag.money {
-  background: var(--green-soft);
+  background: var(--primary-soft);
 }
 
 .nav-link.active,
 .nav-link[aria-current="page"] {
-  border-color: var(--green);
-  background: var(--green);
+  border-color: var(--primary);
+  background: var(--primary);
   color: #fff;
 }
 
@@ -1867,7 +1873,7 @@ body > header:not(.home-header) > :not(.tab-bar) {
 
   .tab-bar .nav-link.active,
   .tab-bar .nav-link[aria-current="page"] {
-    color: var(--green);
+    color: var(--primary-strong);
   }
 
   .tab-bar .nav-link::before {
@@ -1890,7 +1896,7 @@ body > header:not(.home-header) > :not(.tab-bar) {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: radial-gradient(120% 85% at 50% 32%, #2b8d61 0%, var(--green) 48%, var(--green-strong) 100%);
+  background: radial-gradient(120% 85% at 50% 32%, #e2602f 0%, var(--primary) 48%, var(--primary-strong) 100%);
   color: #fff;
   cursor: pointer;
   animation: splash-failsafe 0.3s linear 4s forwards;
@@ -1952,7 +1958,7 @@ html:not(.js) .splash,
 
 .fridge-food.egg { fill: #fff8e7; animation-delay: 0.62s; }
 .fridge-food.tofu { fill: #fffdf6; animation-delay: 0.7s; }
-.fridge-food.kimchi { fill: #ff7a59; animation-delay: 0.78s; }
+.fridge-food.kimchi { fill: #ffc4ae; animation-delay: 0.78s; }
 .fridge-food.onion { fill: #ffd36e; animation-delay: 0.86s; }
 
 .fridge-door {
@@ -1963,7 +1969,7 @@ html:not(.js) .splash,
 }
 
 .fridge-handle {
-  fill: var(--green);
+  fill: var(--primary);
 }
 
 .splash-title {
@@ -2075,8 +2081,8 @@ html:not(.js) .splash,
 }
 
 .brand-mark {
-  fill: var(--green-soft);
-  stroke: var(--green);
+  fill: var(--primary-soft);
+  stroke: var(--primary);
   stroke-width: 2;
   stroke-linecap: round;
 }
@@ -2150,13 +2156,13 @@ html:not(.js) .splash,
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: var(--green-soft);
-  color: var(--green-strong);
+  background: var(--primary-soft);
+  color: var(--primary-strong);
   font-size: 0.9rem;
 }
 
 .flow-steps li:first-child b {
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
 }
 
@@ -2165,7 +2171,7 @@ html:not(.js) .splash,
   margin: 0;
   padding: 10px 14px;
   border-radius: var(--radius-md);
-  background: var(--tomato-soft);
+  background: var(--danger-soft);
   color: var(--danger);
   font-size: 0.9rem;
   font-weight: 700;
@@ -2217,7 +2223,7 @@ html:not(.js) .splash,
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
   font-size: 1.05rem;
   font-weight: 800;
@@ -2273,7 +2279,7 @@ button.drill-crumb:hover {
 
 .drill-crumb[aria-current="step"] {
   background: var(--surface);
-  color: var(--green-strong);
+  color: var(--primary-strong);
   box-shadow: var(--shadow);
 }
 
@@ -2301,7 +2307,7 @@ button.drill-crumb:hover {
 }
 
 .drill-level .column-label b {
-  color: var(--green);
+  color: var(--primary-strong);
 }
 
 .level-enter,
@@ -2411,9 +2417,9 @@ button.drill-crumb:hover {
 .catalog-tree .category-button.active,
 .home-flow .category-chip.active,
 .catalog-tree .category-chip.active {
-  border-color: var(--green);
-  background: var(--green-soft);
-  color: var(--green-strong);
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-strong);
 }
 
 .home-flow .category-button.active::after,
@@ -2429,7 +2435,7 @@ button.drill-crumb:hover {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--green);
+  background: var(--primary);
   color: #fff;
   font-size: 0.7rem;
   font-weight: 800;
@@ -2469,7 +2475,7 @@ button.drill-crumb:hover {
 }
 
 @keyframes field-flash {
-  0% { background-color: var(--green-soft); border-color: var(--green); }
+  0% { background-color: var(--primary-soft); border-color: var(--primary); }
   100% { background-color: #fff; }
 }
 
@@ -2497,7 +2503,7 @@ button.drill-crumb:hover {
 }
 
 .picked-tray-head b {
-  color: var(--green-strong);
+  color: var(--primary-strong);
 }
 
 .picked-source {
@@ -2513,9 +2519,9 @@ button.drill-crumb:hover {
   gap: 6px;
   min-height: 44px;
   padding: 6px 14px;
-  border-color: var(--green);
-  background: var(--green-soft);
-  color: var(--green-strong);
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-strong);
   cursor: pointer;
 }
 
@@ -2542,8 +2548,8 @@ button.drill-crumb:hover {
   margin: 0;
   padding: 10px 12px;
   border-radius: var(--radius-md);
-  background: var(--tomato-soft);
-  color: var(--body);
+  background: var(--amber-soft);
+  color: var(--amber);
   font-size: 0.88rem;
   font-weight: 700;
 }
@@ -2551,8 +2557,8 @@ button.drill-crumb:hover {
 /* 저장 재료 목록의 기한 표시(오늘까지 · 내일까지 · 기한 지남) */
 .tag.due {
   margin-left: 6px;
-  background: var(--tomato-soft);
-  color: var(--danger);
+  background: var(--amber-soft);
+  color: var(--amber);
   vertical-align: middle;
 }
 
@@ -2578,10 +2584,10 @@ button.drill-crumb:hover {
   min-height: 36px;
   margin-left: 4px;
   padding: 0 12px;
-  border: 1px solid var(--green);
+  border: 1px solid var(--primary);
   border-radius: var(--radius-pill);
   background: var(--surface);
-  color: var(--green-strong);
+  color: var(--primary-strong);
   font-size: 0.84rem;
   font-weight: 800;
 }
@@ -2617,7 +2623,7 @@ button.drill-crumb:hover {
   display: flex;
   align-items: center;
   min-height: 44px;
-  color: var(--green-strong);
+  color: var(--primary-strong);
   font-weight: 800;
   cursor: pointer;
 }
@@ -2628,7 +2634,7 @@ button.drill-crumb:hover {
   padding-top: 6px;
 }
 .home-flow .report-panel #bestSavings {
-  color: var(--green-strong);
+  color: var(--primary-strong);
 }
 
 .home-flow .message {
@@ -2639,7 +2645,7 @@ button.drill-crumb:hover {
 }
 
 .home-flow .message.error {
-  background: var(--tomato-soft);
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
@@ -2764,7 +2770,7 @@ button.drill-crumb:hover {
 
 .catalog-tree .category-button .category-meta {
   margin-top: 2px;
-  color: var(--green-strong);
+  color: var(--primary-strong);
   font-size: 0.76rem;
   font-weight: 700;
 }
@@ -2781,7 +2787,7 @@ button.drill-crumb:hover {
 }
 
 .catalog-tree .category-chip.active .chip-count {
-  color: var(--green-strong);
+  color: var(--primary-strong);
 }
 
 .catalog-menu-card {
@@ -2835,8 +2841,8 @@ button.drill-crumb:hover {
 }
 
 .ingredient-recipe-card.is-target {
-  border-color: var(--green);
-  box-shadow: 0 0 0 3px var(--green-soft), var(--shadow);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft), var(--shadow);
 }
 
 @media (max-width: 900px) {
