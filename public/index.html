@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="냉장고 털기" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
-    <link rel="stylesheet" href="styles.css?v=paprika-1" />
+    <link rel="stylesheet" href="styles.css?v=login-1" />
     <!-- 스플래시는 첫 화면이 그려지기 전에 결정해야 하므로 head에서 동기로 불러온다. -->
     <script src="splash.js?v=ux-1"></script>
   </head>
@@ -46,7 +46,8 @@
           </svg>
           <span>냉장고 털기</span>
         </a>
-        <a class="app-bar-action" href="./me.html">내 정보</a>
+        <!-- 로그인 상태를 보여 주는 버튼. 아래 "계정" 칸과 같은 로그인 화면으로 이어지고 같은 상태를 보인다(renderAuth). -->
+        <a id="accountButton" class="app-bar-action" href="./me.html">내 정보</a>
       </div>
 
       <div class="hero reveal">
@@ -311,8 +312,8 @@
         <div id="authEntry" class="account-link-panel">
           <p class="muted-copy">재료 DB와 털기 기록 저장은 계정 로그인 후 사용할 수 있습니다.</p>
           <div class="button-row">
-            <a class="primary-button link-button" href="./me.html#login">로그인</a>
-            <a class="secondary-button link-button" href="./me.html#register">회원가입</a>
+            <a class="primary-button link-button" href="./me.html#login" data-auth-link="login">로그인</a>
+            <a class="secondary-button link-button" href="./me.html#register" data-auth-link="register">회원가입</a>
           </div>
         </div>
 
@@ -361,7 +362,7 @@
     </main>
 
     <script src="runtime-config.js"></script>
-    <script src="app.js?v=ux-2" type="module"></script>
+    <script src="app.js?v=login-1" type="module"></script>
     <script type="module" src="./support-widget.js"></script>
   </body>
 </html>

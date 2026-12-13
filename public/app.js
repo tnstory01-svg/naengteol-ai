@@ -70,6 +70,7 @@ const homeCost = document.querySelector("#homeCost");
 const savingsBarFill = document.querySelector("#savingsBarFill");
 const priorityIngredients = document.querySelector("#priorityIngredients");
 const authEntry = document.querySelector("#authEntry");
+const accountButton = document.querySelector("#accountButton");
 const sessionPanel = document.querySelector("#sessionPanel");
 const accountEmail = document.querySelector("#accountEmail");
 const accountName = document.querySelector("#accountName");
@@ -856,11 +857,32 @@ function renderAll() {
 }
 
 /**
- * 상단 상태 배지와 계정 패널의 로그인 상태를 렌더링한다.
+ * 로그인 화면 주소. 로그인·가입을 마치면 지금 보던 홈으로 돌아오도록 next를 붙인다.
+ */
+function authPageHref(kind) {
+  return `./me.html?next=${encodeURIComponent("./")}#${kind}`;
+}
+
+/**
+ * 오른쪽 위 계정 버튼과 아래 "계정" 칸을 같은 로그인 상태로 함께 그린다.
+ * - 로그아웃 상태: 둘 다 같은 로그인 화면(돌아오기 포함)으로 이어진다.
+ * - 로그인 상태: 위 버튼은 이름을 보여 주고 내 정보로, 아래 칸은 계정과 로그아웃을 보여 준다.
  */
 function renderAuth() {
   authEntry.classList.toggle("hidden", state.authenticated);
   sessionPanel.classList.toggle("hidden", !state.authenticated);
+  authEntry.querySelectorAll("[data-auth-link]").forEach((link) => {
+    link.href = authPageHref(link.dataset.authLink);
+  });
+  if (state.authenticated && state.user) {
+    accountButton.textContent = state.user.displayName || "내 정보";
+    accountButton.href = "./me.html";
+    accountButton.setAttribute("aria-label", `내 정보: ${state.user.email}`);
+  } else {
+    accountButton.textContent = "로그인";
+    accountButton.href = authPageHref("login");
+    accountButton.removeAttribute("aria-label");
+  }
 
   if (state.authenticated && state.user) {
     accountEmail.textContent = state.user.email;
