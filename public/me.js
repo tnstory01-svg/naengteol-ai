@@ -43,8 +43,15 @@ await hydrate();
  * 탭 전환, 로그인·회원가입 폼, 로그아웃, 게스트 데이터 가져오기 이벤트를 연결한다.
  */
 function bind() {
-  $("#showLogin").addEventListener("click", () => showForm("login"));
-  $("#showRegister").addEventListener("click", () => showForm("register"));
+  // 전환하면 바로 첫 칸에 입력할 수 있게 커서를 옮긴다.
+  $("#showLogin").addEventListener("click", () => {
+    showForm("login");
+    $("#loginEmail").focus();
+  });
+  $("#showRegister").addEventListener("click", () => {
+    showForm("register");
+    $("#registerEmail").focus();
+  });
   loginForm.addEventListener("submit", (event) => submitLogin(event));
   registerForm.addEventListener("submit", (event) => submitRegister(event));
   $("#logoutButton").addEventListener("click", logout);

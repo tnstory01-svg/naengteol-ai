@@ -1,6 +1,12 @@
 /**
  * 홈 화면 3단계: 절약 리포트, 우선 처리 재료 칩, 레시피 카드 렌더링 및 메뉴 선택 모듈.
  * 메뉴 선택 시 카드별 멱등성 키(freshKey)를 재사용해 네트워크 재시도에도 중복 저장을 막는다.
+ *
+ * [UX 원칙]
+ * - 카드에는 고르는 데 필요한 것(시간·난이도·절약액·더 필요한 재료)만 먼저 보이고,
+ *   분량·조리 순서·출처·주의 문구는 "재료와 조리법 보기"를 눌렀을 때만 펼친다(No Useless Info).
+ * - 결과 안내에는 내부 용어(fallback, Groq 등) 없이 요약만 쓴다.
+ * - 로그인 권유는 이 브라우저에서 한 번만 보여 준다.
  */
 
 import { FOOD_CATALOG_SOURCES, OPTIONAL_INGREDIENT_NOTE } from "../food-catalog.js";
@@ -11,6 +17,7 @@ import {
   escapeHtml,
   formatKrw,
   freshKey,
+  isFirstTime,
   uniqueValues
 } from "../shared/ui-utils.js";
 
@@ -22,28 +29,15 @@ const PUBLIC_RECIPE_SOURCES = Object.freeze({
   }
 });
 
-const SOURCE_LABELS = Object.freeze({
-  groq: "Groq 털기",
-  openai: "OpenAI 털기",
-  curated: "분류 기반 털기",
-  local: "정적 데모 털기"
-});
-
 /**
  * 추천 응답 전체(안내 문구, 절약 리포트, 우선 재료, 레시피 카드)를 화면에 반영한다.
  */
 export function renderRecommendation(context, data) {
   const { elements, state, showMessage } = context;
-  const source = data.meta?.source;
-  const sourceLabel = SOURCE_LABELS[source] || "데모 fallback 털기";
-  const loggingLabel = source === "curated"
-    ? "AI 털기 전 미저장"
-    : data.meta?.logging?.stored
-      ? "털기 기록 저장됨"
-      : "로그인 시 털기 기록 저장";
-  showMessage(`${sourceLabel} · ${loggingLabel} · ${data.summary}`, false);
+  showMessage(data.summary || "입력한 재료로 만들 수 있는 메뉴를 골랐어요.", false);
 
   const totals = data.totals || {};
+  elements.reportPanel?.removeAttribute("hidden");
   elements.bestSavings.textContent = formatKrw(totals.bestSavings || 0);
   elements.deliveryCost.textContent = formatKrw(totals.averageDeliveryCost || 12000);
   elements.homeCost.textContent = formatKrw(totals.estimatedHomeCookingCost || 3500);
@@ -106,51 +100,48 @@ export function renderRecipes(context, recipes, recommendationId) {
         </div>
       </div>
       <p>${escapeHtml(recipe.reason)}</p>
-      <div>
-        <strong>저장된 보유 재료</strong>
-        <ul class="ingredient-list">
-          ${(recipe.ownedIngredients || []).length ? recipe.ownedIngredients.map((item) => `<li>${escapeHtml(item)}</li>`).join("") : '<li class="empty-state">확인된 보유 재료 없음</li>'}
-        </ul>
-      </div>
-      ${(recipe.inputIngredients || []).length ? `<div><strong>직접 입력한 재료 (보유 미확인)</strong><ul class="ingredient-list">${recipe.inputIngredients.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></div>` : ""}
-      <p class="ingredient-match-note">보유 여부는 재료 이름만 대조했습니다. 저장 수량이 아래 필요량보다 충분한지는 직접 확인해 주세요.</p>
-      <div>
-        <strong>필수 재료</strong>
-        <ul class="ingredient-list">
-          ${requiredIngredients.map((item) => `<li>${escapeHtml(formatIngredientAmount(item))}</li>`).join("") || '<li class="empty-state">필수 재료 정보 없음</li>'}
-        </ul>
-      </div>
-      <div>
-        <strong>선택 재료</strong>
-        ${optionalIngredients.length ? `<p class="muted-copy">${escapeHtml(OPTIONAL_INGREDIENT_NOTE)}</p>` : ""}
-        <ul class="ingredient-list">
-          ${optionalIngredients.map((item) => `<li>${escapeHtml(formatIngredientAmount(item))}</li>`).join("") || '<li class="empty-state">선택 재료 없음</li>'}
-        </ul>
-      </div>
-      <div>
-        <strong>추가로 확인할 필수 재료</strong>
-        <p>${missing}</p>
-      </div>
-      ${recipe.equipment?.length ? `<div><strong>조리도구</strong><p>${recipe.equipment.map(escapeHtml).join(", ")}</p></div>` : ""}
-      <div>
-        <strong>조리 순서</strong>
-        <ol class="steps">
-          ${(recipe.steps || []).map((step) => `<li>${escapeHtml(step)}</li>`).join("")}
-        </ol>
-      </div>
-      ${recipe.doneness ? `<div><strong>완료 기준</strong><p>${escapeHtml(recipe.doneness)}</p></div>` : ""}
-      <div class="recipe-notes">
-        <p>${escapeHtml(costNote)}</p>
-        ${recipe.adaptationNote ? `<p>${escapeHtml(recipe.adaptationNote)}</p>` : ""}
-        ${recipe.estimateNote ? `<p>${escapeHtml(recipe.estimateNote)}</p>` : ""}
-        ${recipe.sourceScope ? `<p>${escapeHtml(recipe.sourceScope)}</p>` : ""}
-        ${sourceLinks ? `<p class="source-links">근거: ${sourceLinks}</p>` : ""}
-        ${recipe.reviewedAt ? `<p>검토일 ${escapeHtml(recipe.reviewedAt)}</p>` : ""}
-      </div>
-      <button class="primary-button choose-recipe" type="button">이 요리 할래요</button>
+      <p class="recipe-missing"><strong>추가로 확인할 필수 재료</strong> ${missing}</p>
+      <details class="recipe-details">
+        <summary>재료와 조리법 보기</summary>
+        <div class="recipe-details-body">
+          <div>
+            <strong>저장된 보유 재료</strong>
+            <ul class="ingredient-list">
+              ${(recipe.ownedIngredients || []).length ? recipe.ownedIngredients.map((item) => `<li>${escapeHtml(item)}</li>`).join("") : '<li class="empty-state">확인된 보유 재료 없음</li>'}
+            </ul>
+          </div>
+          ${(recipe.inputIngredients || []).length ? `<div><strong>직접 입력한 재료 (보유 미확인)</strong><ul class="ingredient-list">${recipe.inputIngredients.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></div>` : ""}
+          <div>
+            <strong>필수 재료</strong>
+            <ul class="ingredient-list">
+              ${requiredIngredients.map((item) => `<li>${escapeHtml(formatIngredientAmount(item))}</li>`).join("") || '<li class="empty-state">필수 재료 정보 없음</li>'}
+            </ul>
+          </div>
+          ${optionalIngredients.length ? `<div><strong>선택 재료</strong><p class="muted-copy">${escapeHtml(OPTIONAL_INGREDIENT_NOTE)}</p><ul class="ingredient-list">${optionalIngredients.map((item) => `<li>${escapeHtml(formatIngredientAmount(item))}</li>`).join("")}</ul></div>` : ""}
+          ${recipe.equipment?.length ? `<div><strong>조리도구</strong><p>${recipe.equipment.map(escapeHtml).join(", ")}</p></div>` : ""}
+          <div>
+            <strong>조리 순서</strong>
+            <ol class="steps">
+              ${(recipe.steps || []).map((step) => `<li>${escapeHtml(step)}</li>`).join("")}
+            </ol>
+          </div>
+          ${recipe.doneness ? `<div><strong>완료 기준</strong><p>${escapeHtml(recipe.doneness)}</p></div>` : ""}
+          <div class="recipe-notes">
+            <p>보유 여부는 재료 이름만 대조했습니다. 저장 수량이 필요량보다 충분한지는 직접 확인해 주세요.</p>
+            <p>${escapeHtml(costNote)}</p>
+            ${recipe.adaptationNote ? `<p>${escapeHtml(recipe.adaptationNote)}</p>` : ""}
+            ${recipe.estimateNote ? `<p>${escapeHtml(recipe.estimateNote)}</p>` : ""}
+            ${recipe.sourceScope ? `<p>${escapeHtml(recipe.sourceScope)}</p>` : ""}
+            ${sourceLinks ? `<p class="source-links">근거: ${sourceLinks}</p>` : ""}
+            ${recipe.reviewedAt ? `<p>검토일 ${escapeHtml(recipe.reviewedAt)}</p>` : ""}
+          </div>
+        </div>
+      </details>
+      ${recommendationId && recipe.id ? '<button class="primary-button choose-recipe" type="button">이 요리 할래요</button>' : ""}
       <div class="selection-status" role="status"></div>
     `;
-    article.querySelector(".choose-recipe").addEventListener("click", () => {
+    // 저장할 추천 정보가 없는 카드에는 고르기 버튼을 아예 두지 않는다(눌러도 실패하는 버튼을 만들지 않음).
+    article.querySelector(".choose-recipe")?.addEventListener("click", () => {
       selectRecipe(context, recommendationId, recipe, article);
     });
     elements.recipesContainer.append(article);
@@ -170,6 +161,11 @@ export async function selectRecipe(context, recommendationId, recipe, article) {
 
   const button = article.querySelector(".choose-recipe");
   const status = article.querySelector(".selection-status");
+  // 고른 요리는 바로 만들 수 있게 재료와 조리법을 펼쳐 둔다.
+  const details = article.querySelector(".recipe-details");
+  if (details) {
+    details.open = true;
+  }
 
   // DB를 쓰지 않는 모드: 서버에 저장할 곳이 없으므로 화면에만 선택 완료를 표시한다.
   if (state.storageDisabled) {
@@ -193,8 +189,9 @@ export async function selectRecipe(context, recommendationId, recipe, article) {
     });
     status.textContent = `${recipe.name} 선택 완료 · 예상 절약 ${formatKrw(data.recipeSnapshot?.estimatedSavings ?? recipe.estimatedSavings)}`;
     button.textContent = "선택 완료";
-    if (!state.authenticated) {
-      showMessage("메뉴 선택은 저장되었습니다. 재료와 기록을 다른 기기와 동기화하려면 내 정보에서 로그인하세요.", false);
+    // 로그인 권유는 이 브라우저에서 처음 한 번만 보여 준다.
+    if (!state.authenticated && isFirstTime("naengteol:hint:selection-login")) {
+      showMessage("메뉴 선택은 이 기기에 저장되었습니다. 다른 기기에서도 보려면 내 정보에서 로그인하세요.", false);
     }
   } catch (error) {
     button.disabled = false;

@@ -10,9 +10,9 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="냉장고 털기" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
-    <link rel="stylesheet" href="styles.css?v=warm-2" />
+    <link rel="stylesheet" href="styles.css?v=ux-1" />
     <!-- 스플래시는 첫 화면이 그려지기 전에 결정해야 하므로 head에서 동기로 불러온다. -->
-    <script src="splash.js?v=warm-1"></script>
+    <script src="splash.js?v=ux-1"></script>
   </head>
   <body class="home-page">
     <div id="splash" class="splash" aria-hidden="true">
@@ -52,17 +52,14 @@
       <div class="hero reveal">
         <p class="eyebrow">자취생의 모든것</p>
         <h1>오늘 냉장고에<br />뭐가 남았나요?</h1>
-        <p class="subtitle">큰 분류부터 차례로 내려가며 재료를 고르면, 있는 재료로 만들 수 있는 메뉴와 아낀 식비를 바로 보여드려요.</p>
+        <p class="subtitle">있는 재료를 눌러 담기만 하면, 만들 수 있는 메뉴와 아낀 식비를 바로 보여드려요.</p>
         <ol class="flow-steps" aria-label="사용 순서">
           <li><a href="#step-explore"><b>1</b><span>재료 고르기</span></a></li>
           <li><a href="#step-input"><b>2</b><span>조건 확인</span></a></li>
           <li><a href="#step-results"><b>3</b><span>메뉴 보기</span></a></li>
         </ol>
-        <div class="status-strip" aria-label="service status">
-          <span id="authStatus" class="status-pill">로그인 확인 중</span>
-          <span id="aiStatus" class="status-pill">AI 확인 중</span>
-          <span id="dbStatus" class="status-pill">DB 확인 중</span>
-        </div>
+        <!-- 서버 상태는 문제가 있을 때만 사용자 말로 알린다(평소에는 보이지 않음). -->
+        <p id="serviceNotice" class="service-notice" role="status" hidden></p>
       </div>
 
       <nav class="app-nav tab-bar" aria-label="주요 탐색">
@@ -81,7 +78,7 @@
           <div>
             <p class="eyebrow">재료 고르기</p>
             <h2 id="categoryTitle">어떤 재료가 있나요?</h2>
-            <p class="muted-copy">큰 분류 → 작은 분류 → 재료 순서로 골라 주세요.</p>
+            <p class="muted-copy">분류를 따라 내려가 재료를 누르면 담기고, 다시 누르면 빠져요.</p>
           </div>
           <a class="text-link step-head-link" href="./ingredients.html">전체 도감</a>
         </div>
@@ -99,18 +96,20 @@
         </div>
 
         <div id="itemLevel" class="drill-level" data-level="item" hidden>
-          <span class="column-label"><b>③</b> 재료</span>
+          <span class="column-label"><b>③</b> 재료 <small class="column-hint">누르면 담기 · 다시 누르면 빼기</small></span>
           <div id="smallCategories" class="category-chip-grid"></div>
         </div>
 
-        <div id="previewLevel" class="drill-level recipe-preview-column" data-level="preview" hidden>
-          <span class="column-label"><b>④</b> 이 재료로 만들 수 있는 요리</span>
-          <div id="selectedIngredientSummary" class="selected-summary"></div>
-          <div id="categoryRecipes" class="mini-recipe-grid"></div>
-          <div class="button-row compact-row">
-            <button type="button" id="requestCategoryButton" class="primary-button">AI 털기로 이어가기</button>
-            <button type="button" id="applyCategoryButton" class="secondary-button">재료 목록에 추가</button>
+        <!-- 담은 재료는 1단계 안에서 바로 보인다. 아래 입력란까지 내려가 확인하지 않아도 된다. -->
+        <div id="pickedTray" class="picked-tray">
+          <div class="picked-tray-head">
+            <span class="column-label">담은 재료 <b id="pickedCount">0</b>개</span>
+            <button type="button" id="clearPickedButton" class="plain-button" hidden>모두 비우기</button>
           </div>
+          <p id="pickedSource" class="muted-copy picked-source" hidden></p>
+          <div id="pickedList" class="chip-row picked-list" aria-live="polite"></div>
+          <p id="pickedStatus" class="inline-message picked-status hidden" role="status"></p>
+          <button type="button" id="requestCategoryButton" class="primary-button picked-submit">담은 재료로 메뉴 찾기</button>
         </div>
       </section>
 
@@ -119,9 +118,9 @@
         <div class="step-head">
           <span class="step-badge" aria-hidden="true">2</span>
           <div>
-            <p class="eyebrow">조건 확인</p>
+            <p class="eyebrow">조건 확인 · 선택</p>
             <h2 id="inputTitle">냉장고 재료 털기</h2>
-            <p class="muted-copy">1단계에서 고른 재료가 여기에 쌓여요. 직접 적어도 됩니다.</p>
+            <p class="muted-copy">1단계에서 담은 재료가 여기에 그대로 있어요. 직접 적어도 되고, 조건은 그대로 두어도 됩니다.</p>
           </div>
         </div>
 
@@ -137,20 +136,6 @@
 
           <div class="form-grid">
             <label>
-              목표
-              <select id="goal" name="goal">
-                <option value="save_money">식비 절약</option>
-                <option value="quick">빠른 조리</option>
-                <option value="healthy">가벼운 식사</option>
-              </select>
-            </label>
-
-            <label>
-              인분
-              <input id="servings" name="servings" type="number" min="1" max="6" value="1" />
-            </label>
-
-            <label>
               최대 조리 시간
               <select id="maxCookTimeMinutes" name="maxCookTimeMinutes">
                 <option value="10">10분</option>
@@ -159,20 +144,45 @@
                 <option value="45">45분</option>
               </select>
             </label>
+
+            <!-- 아래 조건은 AI 추천이 켜진 서버에서만 결과에 반영되므로, 그때만 보여 준다. -->
+            <label data-ai-option hidden>
+              목표
+              <select id="goal" name="goal">
+                <option value="save_money">식비 절약</option>
+                <option value="quick">빠른 조리</option>
+                <option value="healthy">가벼운 식사</option>
+              </select>
+            </label>
+
+            <label data-ai-option hidden>
+              인분
+              <select id="servings" name="servings">
+                <option value="1" selected>1인분</option>
+                <option value="2">2인분</option>
+                <option value="3">3인분</option>
+                <option value="4">4인분</option>
+                <option value="5">5인분</option>
+                <option value="6">6인분</option>
+              </select>
+            </label>
           </div>
 
-          <label for="priorityNotes">먼저 처리할 재료</label>
+          <label for="priorityNotes" data-ai-option hidden>먼저 처리할 재료</label>
           <input
             id="priorityNotes"
             name="priorityNotes"
             type="text"
             maxlength="160"
             placeholder="예: 두부 유통기한 임박, 대파가 시들기 시작함"
+            data-ai-option
+            hidden
           />
 
           <div class="button-row">
             <button type="submit" class="primary-button">냉장고 털기 시작</button>
-            <button type="button" id="demoButton" class="secondary-button">데모 재료 넣기</button>
+            <!-- 입력란이 비어 있을 때만 보인다(적어 둔 재료를 덮어쓰지 않도록). -->
+            <button type="button" id="demoButton" class="secondary-button">예시 재료 넣기</button>
           </div>
         </form>
       </section>
@@ -186,7 +196,8 @@
         </div>
       </div>
 
-      <aside class="panel report-panel reveal" aria-labelledby="reportTitle">
+      <!-- 결과가 나오기 전에는 예시 숫자를 보여 주지 않는다. -->
+      <aside id="reportPanel" class="panel report-panel reveal" aria-labelledby="reportTitle" hidden>
         <div class="section-heading">
           <p class="eyebrow">Savings</p>
           <h2 id="reportTitle">절약 리포트</h2>
@@ -226,7 +237,7 @@
           <h2 id="resultsTitle">털어낸 메뉴</h2>
         </div>
 
-        <div id="message" class="message">재료를 고르거나 입력하면 냉장고를 털어 만들 수 있는 메뉴 3가지를 보여줍니다.</div>
+        <div id="message" class="message">재료를 담고 ‘메뉴 찾기’를 누르면 만들 수 있는 메뉴 3가지를 보여드려요.</div>
         <div id="recipes" class="recipe-grid"></div>
       </section>
 
@@ -261,11 +272,12 @@
         </form>
 
         <div class="button-row compact-row">
-          <button type="button" id="usePantryButton" class="secondary-button">재료 입력에 반영</button>
+          <button type="button" id="usePantryButton" class="secondary-button">저장한 재료 모두 담기</button>
         </div>
 
+        <div id="pantryStatus" class="inline-message hidden" role="status"></div>
         <div id="pantryList" class="data-list">
-          <span class="empty-state">로그인 후 재료를 저장할 수 있습니다.</span>
+          <span class="empty-state">아직 저장된 재료가 없습니다.</span>
         </div>
       </section>
 
@@ -344,7 +356,7 @@
     </main>
 
     <script src="runtime-config.js"></script>
-    <script src="app.js?v=warm-1" type="module"></script>
+    <script src="app.js?v=ux-1" type="module"></script>
     <script type="module" src="./support-widget.js"></script>
   </body>
 </html>

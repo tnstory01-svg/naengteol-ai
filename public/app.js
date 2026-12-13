@@ -1,6 +1,14 @@
 /**
  * 홈 화면 메인 오케스트레이터.
  * 서비스 워커 등록, 서버 상태·세션 부트스트랩, 재료 DB/기록 제어 및 하위 모듈(탐색기·추천·관리자) 연결을 담당한다.
+ *
+ * [UX 원칙 — DESIGN.md "사용자를 번거롭게 하지 않는 5원칙"]
+ * - No Memorizing: 담은 재료는 1단계 안의 "담은 재료" 칸에 늘 보이고, 마지막에 담은 재료·조리 시간은 이 기기에 기억한다.
+ *   입력란이 비어 있으면 저장해 둔 냉장고 재료를 자동으로 채운다.
+ * - No Change: 재료를 담아도 사용자가 정한 조건(조리 시간 등)과 적어 둔 내용을 덮어쓰지 않는다.
+ * - No Misguidance: 눌러도 실패하는 버튼을 만들지 않고, 재료를 지우면 "되돌리기"를 준다.
+ * - No Useless Info: 서버·DB·AI 상태 배지는 없앴다. 문제가 있을 때만 사용자 말로 알린다.
+ * - No Forced Choice: 재료 칩은 "담기/빼기" 한 동작뿐이고, 2단계 조건은 건너뛰고 바로 메뉴를 찾을 수 있다.
  */
 
 import { FOOD_CATALOG as CATEGORY_DATA, ingredientNamesMatch } from "./food-catalog.js";
@@ -15,10 +23,16 @@ import {
   formatDateTime,
   formatKrw,
   formPayload,
+  isFirstTime,
   parseHistorySnapshot,
+  readLocalJson,
+  replayAnimation,
   scrollToStep,
   setFormLoading,
-  setStatusMessage
+  setStatusMessage,
+  showUndoMessage,
+  splitIngredientText,
+  writeLocalJson
 } from "./shared/ui-utils.js";
 
 if ("serviceWorker" in navigator) {
@@ -29,16 +43,12 @@ if ("serviceWorker" in navigator) {
 
 const form = document.querySelector("#recommendForm");
 const ingredientsInput = document.querySelector("#ingredientsText");
-const priorityNotesInput = document.querySelector("#priorityNotes");
-const goalSelect = document.querySelector("#goal");
-const servingsInput = document.querySelector("#servings");
 const maxCookTimeSelect = document.querySelector("#maxCookTimeMinutes");
 const demoButton = document.querySelector("#demoButton");
 const message = document.querySelector("#message");
 const recipesContainer = document.querySelector("#recipes");
-const aiStatus = document.querySelector("#aiStatus");
-const dbStatus = document.querySelector("#dbStatus");
-const authStatus = document.querySelector("#authStatus");
+const serviceNotice = document.querySelector("#serviceNotice");
+const reportPanel = document.querySelector("#reportPanel");
 const bestSavings = document.querySelector("#bestSavings");
 const deliveryCost = document.querySelector("#deliveryCost");
 const homeCost = document.querySelector("#homeCost");
@@ -59,25 +69,29 @@ const adminIpBlockList = document.querySelector("#adminIpBlockList");
 const adminMessage = document.querySelector("#adminMessage");
 const pantryForm = document.querySelector("#pantryForm");
 const pantryList = document.querySelector("#pantryList");
+const pantryStatus = document.querySelector("#pantryStatus");
 const usePantryButton = document.querySelector("#usePantryButton");
 const historyList = document.querySelector("#historyList");
 const totalSavings = document.querySelector("#totalSavings");
 const majorCategories = document.querySelector("#majorCategories");
 const mediumCategories = document.querySelector("#mediumCategories");
 const smallCategories = document.querySelector("#smallCategories");
-const selectedIngredientSummary = document.querySelector("#selectedIngredientSummary");
-const categoryRecipes = document.querySelector("#categoryRecipes");
-const applyCategoryButton = document.querySelector("#applyCategoryButton");
 const requestCategoryButton = document.querySelector("#requestCategoryButton");
 const drillPath = document.querySelector("#drillPath");
 const mediumLevel = document.querySelector("#mediumLevel");
 const itemLevel = document.querySelector("#itemLevel");
-const previewLevel = document.querySelector("#previewLevel");
-const inputStep = document.querySelector("#step-input");
+const pickedList = document.querySelector("#pickedList");
+const pickedCount = document.querySelector("#pickedCount");
+const pickedSource = document.querySelector("#pickedSource");
+const pickedStatus = document.querySelector("#pickedStatus");
+const clearPickedButton = document.querySelector("#clearPickedButton");
 const resultsStep = document.querySelector("#step-results");
 const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 const DEDUPED_GET_PATHS = new Set(["/health", "/api/admin/overview"]);
+// 마지막에 담은 재료와 조리 시간을 이 기기에 기억해, 다시 열었을 때 처음부터 고르지 않게 한다.
+const LAST_REQUEST_KEY = "naengteol:last-request";
+const DEMO_INGREDIENTS = "계란, 김치, 두부, 밥, 대파";
 
 const state = {
   authenticated: false,
@@ -86,6 +100,8 @@ const state = {
   guestCsrfToken: null,
   // 서버가 DB를 쓰지 않는 모드(/health의 storageMode="none")면 true. 로그인·저장 UI를 숨긴다.
   storageDisabled: false,
+  // AI 추천이 켜진 서버면 true. 이때만 결과에 반영되는 조건(목표·인분·먼저 처리할 재료)을 보여 준다.
+  aiReady: false,
   latestRecommendationId: null,
   pantry: [],
   history: [],
@@ -106,6 +122,7 @@ const { apiFetch } = createApiClient({
 const recommendations = createRecommendationView({
   elements: {
     recipesContainer,
+    reportPanel,
     bestSavings,
     deliveryCost,
     homeCost,
@@ -123,26 +140,13 @@ const explorer = createCategoryExplorer({
     majorCategories,
     mediumCategories,
     smallCategories,
-    selectedIngredientSummary,
-    categoryRecipes,
-    applyCategoryButton,
-    requestCategoryButton,
     drillPath,
     mediumLevel,
-    itemLevel,
-    previewLevel,
-    inputStep,
-    ingredientsInput,
-    priorityNotesInput,
-    goalSelect,
-    servingsInput,
-    maxCookTimeSelect
+    itemLevel
   },
   state,
-  getPantryNames: () => state.pantry.map((entry) => entry.name),
-  showMessage,
-  onSelectRecommendation: (recommendation) => recommendations.renderRecommendation(recommendation),
-  onRequestRecommendation: requestRecommendation,
+  isPicked: (name) => readIngredients().some((entry) => ingredientNamesMatch(entry, name)),
+  onToggleIngredient: toggleIngredient,
   prefersReducedMotion
 });
 
@@ -161,7 +165,9 @@ const adminPanel = createAdminPanel({
 });
 
 bindEvents();
+restoreLastRequest();
 explorer.render();
+renderPicked();
 // 서버 상태(/health)를 먼저 확인한다. DB를 쓰지 않는 배포에서는 게스트 세션·로그인 확인을
 // 건너뛰고 로그인·재료 저장·기록 칸을 숨긴다. 추천은 그대로 쓸 수 있다.
 await hydrateHealth();
@@ -170,6 +176,7 @@ if (state.storageDisabled) {
 } else {
   await hydrateGuestSession();
   await hydrateSession();
+  fillFromPantryIfEmpty();
 }
 
 /**
@@ -200,21 +207,40 @@ function bindEvents() {
     await deletePantryItem(button.dataset.deletePantry);
   });
 
+  // 저장한 재료를 지금 담은 재료에 "더한다". 이미 적어 둔 재료는 지우지 않는다(No Change).
   usePantryButton.addEventListener("click", () => {
-    const names = state.pantry.map((item) => item.name);
-    if (names.length) {
-      ingredientsInput.value = names.join(", ");
-      setAuthMessage("저장된 재료를 입력란에 반영했습니다.", false);
+    const added = addIngredients(state.pantry.map((item) => item.name));
+    setPickedStatus(added ? `저장한 재료 ${added}개를 담았습니다.` : "저장한 재료는 이미 모두 담겨 있습니다.");
+  });
+
+  // 예시 재료는 입력란이 비어 있을 때만 보이고, 재료만 채운다(조건은 건드리지 않음).
+  demoButton.addEventListener("click", () => {
+    if (readIngredients().length) {
+      return;
+    }
+    writeIngredients(splitIngredientText(DEMO_INGREDIENTS));
+  });
+
+  ingredientsInput.addEventListener("input", () => {
+    pickedSource.hidden = true;
+    renderPicked();
+  });
+  maxCookTimeSelect.addEventListener("change", saveLastRequest);
+
+  pickedList.addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-remove-ingredient]");
+    if (chip) {
+      toggleIngredient(chip.dataset.removeIngredient);
     }
   });
 
-  demoButton.addEventListener("click", () => {
-    ingredientsInput.value = "계란, 김치, 두부, 밥, 대파";
-    priorityNotesInput.value = "두부 유통기한 임박";
-    goalSelect.value = "save_money";
-    servingsInput.value = "1";
-    maxCookTimeSelect.value = "20";
+  clearPickedButton.addEventListener("click", () => {
+    const previous = readIngredients();
+    writeIngredients([]);
+    showUndoMessage(pickedStatus, `담은 재료 ${previous.length}개를 비웠습니다.`, () => writeIngredients(previous));
   });
+
+  requestCategoryButton.addEventListener("click", requestRecommendation);
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -223,6 +249,113 @@ function bindEvents() {
 
   explorer.bindEvents();
   adminPanel.bindEvents();
+}
+
+/* ───────────── 담은 재료(입력란이 유일한 원본) ───────────── */
+
+function readIngredients() {
+  return splitIngredientText(ingredientsInput.value);
+}
+
+/**
+ * 담은 재료를 입력란에 쓰고, 담은 재료 칸·탐색기 ✓ 표시·버튼 상태를 함께 맞춘다.
+ */
+function writeIngredients(list) {
+  ingredientsInput.value = list.join(", ");
+  pickedSource.hidden = true;
+  renderPicked();
+}
+
+/**
+ * 재료를 담거나(없으면) 뺀다(있으면). 별칭(달걀=계란)도 같은 재료로 본다.
+ */
+function toggleIngredient(name) {
+  const current = readIngredients();
+  const exists = current.some((entry) => ingredientNamesMatch(entry, name));
+  writeIngredients(exists ? current.filter((entry) => !ingredientNamesMatch(entry, name)) : [...current, name]);
+  if (!exists) {
+    replayAnimation(pickedList.lastElementChild, "field-flash", prefersReducedMotion);
+  }
+}
+
+/**
+ * 여러 재료를 이미 담긴 것과 겹치지 않게 더한다. 실제로 더한 개수를 돌려준다.
+ */
+function addIngredients(names) {
+  const current = readIngredients();
+  const additions = names.filter((name) => name && !current.some((entry) => ingredientNamesMatch(entry, name)));
+  if (additions.length) {
+    writeIngredients([...current, ...additions]);
+  }
+  return additions.length;
+}
+
+function renderPicked() {
+  const list = readIngredients();
+  pickedCount.textContent = String(list.length);
+  pickedList.replaceChildren();
+  if (!list.length) {
+    const empty = document.createElement("span");
+    empty.className = "empty-state";
+    empty.textContent = "위에서 재료를 누르면 여기에 담겨요. 직접 적어도 됩니다.";
+    pickedList.append(empty);
+  }
+  for (const name of list) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip picked-chip";
+    chip.dataset.removeIngredient = name;
+    chip.setAttribute("aria-label", `${name} 빼기`);
+    chip.innerHTML = `${escapeHtml(name)}<span aria-hidden="true">×</span>`;
+    pickedList.append(chip);
+  }
+  clearPickedButton.hidden = list.length === 0;
+  requestCategoryButton.disabled = list.length === 0;
+  demoButton.hidden = list.length > 0;
+  explorer.syncPicked();
+  saveLastRequest();
+}
+
+function setPickedStatus(text) {
+  setStatusMessage(pickedStatus, text, false);
+}
+
+function saveLastRequest() {
+  writeLocalJson(LAST_REQUEST_KEY, {
+    ingredients: readIngredients(),
+    maxCookTimeMinutes: maxCookTimeSelect.value
+  });
+}
+
+/**
+ * 지난번에 담은 재료와 조리 시간을 되살린다. 다시 열 때마다 처음부터 고르지 않게 한다.
+ */
+function restoreLastRequest() {
+  const saved = readLocalJson(LAST_REQUEST_KEY, null);
+  if (!saved || typeof saved !== "object") {
+    return;
+  }
+  if ([...maxCookTimeSelect.options].some((option) => option.value === String(saved.maxCookTimeMinutes))) {
+    maxCookTimeSelect.value = String(saved.maxCookTimeMinutes);
+  }
+  const names = Array.isArray(saved.ingredients) ? splitIngredientText(saved.ingredients.join(",")) : [];
+  if (names.length && !readIngredients().length) {
+    ingredientsInput.value = names.join(", ");
+    pickedSource.textContent = "지난번에 담은 재료예요. 필요 없는 재료는 눌러서 빼세요.";
+    pickedSource.hidden = false;
+  }
+}
+
+/**
+ * 입력란이 비어 있고 저장해 둔 냉장고 재료가 있으면 그 재료로 채운다.
+ */
+function fillFromPantryIfEmpty() {
+  if (readIngredients().length || !state.pantry.length) {
+    return;
+  }
+  writeIngredients(splitIngredientText(state.pantry.map((item) => item.name).join(",")));
+  pickedSource.textContent = "저장해 둔 냉장고 재료를 담아 두었어요. 필요 없는 재료는 눌러서 빼세요.";
+  pickedSource.hidden = false;
 }
 
 /**
@@ -237,60 +370,43 @@ async function hydrateGuestSession() {
     });
     state.guestCsrfToken = data.csrfToken;
   } catch (error) {
-    showMessage(formatApiError(error), true);
+    // 서버 문제를 이미 위에서 알렸다면 같은 내용을 한 번 더 띄우지 않는다.
+    if (serviceNotice.hidden) {
+      showMessage(formatApiError(error), true);
+    }
   }
 }
 
 /**
- * /health 상태 표시를 서비스 점검 필요 상태로 갱신한다.
+ * 서버에 문제가 있을 때만 사용자 말로 알린다. 평소(정상)에는 아무것도 보여 주지 않는다.
  */
-function setHealthUnavailable() {
-  aiStatus.textContent = "서비스 연결 확인 필요";
-  aiStatus.className = "status-pill fallback";
-  dbStatus.textContent = "DB 연결 불가";
-  dbStatus.className = "status-pill fallback";
+function showServiceNotice(text) {
+  serviceNotice.textContent = text;
+  serviceNotice.hidden = !text;
 }
 
 /**
- * 서버 /health를 조회해 AI·DB 준비 상태와 storageMode를 반영한다.
+ * 서버 /health를 조회해 storageMode(저장 사용 여부)와 AI 사용 여부를 반영한다.
  * DEDUPED_GET_PATHS 정책을 따르도록 apiFetch("/health")를 사용한다.
  */
 async function hydrateHealth() {
   try {
     const data = await apiFetch("/health");
     if (!data.ok) {
-      setHealthUnavailable();
+      showServiceNotice("서버 점검 중이라 재료 저장과 기록이 잠시 안 될 수 있어요.");
       return;
     }
-
     state.storageDisabled = data.storageMode === "none";
-    const aiReady = Boolean(data.groqConfigured || data.aiConfigured);
-    aiStatus.textContent = aiReady ? "Groq 연결 준비" : "Fallback 데모 모드";
-    aiStatus.className = `status-pill ${aiReady ? "ready" : "fallback"}`;
-
-    if (state.storageDisabled) {
-      dbStatus.textContent = "저장 없이 사용";
-      dbStatus.className = "status-pill ready";
-      return;
-    }
-
-    const dbReady = data.localDbConfigured || data.supabaseDatabaseConfigured;
-    dbStatus.textContent = data.supabaseDatabaseConfigured
-      ? "Supabase DB 준비"
-      : data.supabaseConfigured
-        ? "Supabase 로그 준비"
-        : "로컬 DB 준비";
-    dbStatus.className = `status-pill ${dbReady ? "ready" : "fallback"}`;
+    state.aiReady = Boolean(data.groqConfigured || data.aiConfigured);
+    // AI가 켜져 있을 때만 결과에 반영되는 조건을 보여 준다. 반영되지 않는 칸은 채우게 하지 않는다.
+    document.querySelectorAll("[data-ai-option]").forEach((element) => {
+      element.hidden = !state.aiReady;
+    });
   } catch (error) {
-    // 503 등 HTTP 응답 오류는 DB 연결 불가로, 네트워크 연결 실패는 정적 데모 상태로 구분한다.
-    if (typeof error?.status === "number") {
-      setHealthUnavailable();
-      return;
-    }
-    aiStatus.textContent = "정적 데모 모드";
-    aiStatus.className = "status-pill fallback";
-    dbStatus.textContent = "서버 연결 불가";
-    dbStatus.className = "status-pill fallback";
+    // 503 등 HTTP 응답 오류는 저장 기능 문제로, 네트워크 연결 실패는 서버 연결 문제로 구분해 알린다.
+    showServiceNotice(typeof error?.status === "number"
+      ? "서버 점검 중이라 재료 저장과 기록이 잠시 안 될 수 있어요."
+      : "서버에 연결하지 못했어요. 인터넷 연결을 확인한 뒤 새로고침해 주세요.");
   }
 }
 
@@ -355,29 +471,44 @@ async function createPantryItem() {
     });
     pantryForm.reset();
     await refreshPantry();
-    setAuthMessage(
-      state.authenticated
-        ? "재료가 저장되었습니다."
-        : "게스트 재료가 저장되었습니다. 다른 기기와 동기화하려면 내 정보에서 로그인하세요.",
-      false
-    );
+    // 로그인 권유는 이 브라우저에서 처음 한 번만 붙인다.
+    const loginHint = !state.authenticated && isFirstTime("naengteol:hint:pantry-login")
+      ? " 다른 기기에서도 보려면 내 정보에서 로그인하세요."
+      : "";
+    setPantryStatus(`${payload.name}을(를) 저장했습니다.${loginHint}`, false);
   } catch (error) {
-    setAuthMessage(formatApiError(error), true);
+    setPantryStatus(formatApiError(error), true);
   } finally {
     setFormLoading(pantryForm, false);
   }
 }
 
 /**
- * 재료 DB에서 선택한 항목을 삭제하고 목록을 새로고침한다.
+ * 재료 DB에서 선택한 항목을 삭제하고, 실수로 지웠을 때 되살릴 수 있게 "되돌리기"를 준다.
  */
 async function deletePantryItem(itemId) {
+  const removed = state.pantry.find((item) => String(item.id) === String(itemId));
   try {
     await apiFetch(`/api/pantry/${encodeURIComponent(itemId)}`, { method: "DELETE" });
     await refreshPantry();
-    setAuthMessage("재료를 삭제했습니다.", false);
+    if (!removed) {
+      setPantryStatus("재료를 삭제했습니다.", false);
+      return;
+    }
+    showUndoMessage(pantryStatus, `${removed.name}을(를) 삭제했습니다.`, async () => {
+      try {
+        await apiFetch("/api/pantry", {
+          method: "POST",
+          body: JSON.stringify({ name: removed.name, quantity: removed.quantity || "", expiresAt: removed.expiresAt || "" })
+        });
+        await refreshPantry();
+        setPantryStatus(`${removed.name}을(를) 되살렸습니다.`, false);
+      } catch (error) {
+        setPantryStatus(formatApiError(error), true);
+      }
+    });
   } catch (error) {
-    setAuthMessage(formatApiError(error), true);
+    setPantryStatus(formatApiError(error), true);
   }
 }
 
@@ -415,10 +546,13 @@ async function requestRecommendation() {
   };
 
   if (!ingredientsText.trim()) {
-    showMessage("재료를 한 가지 이상 입력해 주세요.", true);
+    setPickedStatus("재료를 한 가지 이상 담거나 적어 주세요.");
+    ingredientsInput.focus();
     return;
   }
 
+  // 결과를 기다리는 동안 같은 요청을 두 번 보내지 않도록 1단계 버튼도 잠근다.
+  requestCategoryButton.disabled = true;
   setFormLoading(form, true, "냉장고 털이 중");
   try {
     const data = await apiFetch("/api/recommend", {
@@ -427,6 +561,7 @@ async function requestRecommendation() {
     });
 
     recommendations.renderRecommendation(data);
+    saveLastRequest();
     // 톱다운 흐름: 결과가 나오면 다음 단계(3. 메뉴 보기)로 내려간다.
     scrollToStep(resultsStep, { force: true, prefersReducedMotion });
     if (state.authenticated) {
@@ -437,6 +572,7 @@ async function requestRecommendation() {
     showMessage(formatApiError(error), true);
   } finally {
     setFormLoading(form, false, "냉장고 털이 중");
+    requestCategoryButton.disabled = readIngredients().length === 0;
   }
 }
 
@@ -481,15 +617,11 @@ function renderAuth() {
   sessionPanel.classList.toggle("hidden", !state.authenticated);
 
   if (state.authenticated && state.user) {
-    authStatus.textContent = `${state.user.email} 로그인`;
-    authStatus.className = "status-pill ready";
     accountEmail.textContent = state.user.email;
     accountName.textContent = [state.user.displayName, state.user.role === "admin" ? "Admin" : ""]
       .filter(Boolean)
       .join(" · ");
   } else {
-    authStatus.textContent = "비로그인";
-    authStatus.className = "status-pill fallback";
     accountEmail.textContent = "-";
     accountName.textContent = "";
   }
@@ -577,6 +709,10 @@ function findCatalogItemByIngredientName(name) {
 
 function setAuthMessage(text, isError) {
   setStatusMessage(authMessage, text, isError);
+}
+
+function setPantryStatus(text, isError) {
+  setStatusMessage(pantryStatus, text, isError);
 }
 
 function showMessage(text, isError) {

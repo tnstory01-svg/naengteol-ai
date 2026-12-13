@@ -1,6 +1,7 @@
 // 앱을 열 때 보이는 오픈 화면(스플래시)과 첫 화면으로 넘어가는 전환을 맡는다.
 // - head에서 동기로 실행되어, 첫 페인트 전에 스플래시를 보일지 결정한다.
-// - 같은 탭에서 다시 홈으로 돌아올 때(세션 안)는 스플래시를 건너뛴다.
+// - [No Useless Info] 스플래시는 이 기기에서 앱을 처음 열 때 한 번만 보여 준다.
+//   예전에는 탭(세션)마다 1.25초씩 기다리게 해서, 설치한 앱을 열 때마다 같은 화면을 봐야 했다.
 // - app.js는 서버 상태를 기다리므로(top-level await) 스플래시는 네트워크와 무관하게 닫힌다.
 // - CSP(script-src 'self') 때문에 인라인 스크립트 대신 별도 파일로 둔다.
 (() => {
@@ -10,10 +11,17 @@
 
   let seen = false;
   try {
-    seen = sessionStorage.getItem(SEEN_KEY) === "1";
-    sessionStorage.setItem(SEEN_KEY, "1");
+    // 예전 버전이 세션에만 남긴 기록도 본 것으로 친다.
+    seen = localStorage.getItem(SEEN_KEY) === "1" || sessionStorage.getItem(SEEN_KEY) === "1";
+    localStorage.setItem(SEEN_KEY, "1");
   } catch {
-    // 저장소를 못 쓰면(사생활 보호 모드 등) 매번 스플래시를 보여도 문제없다.
+    try {
+      // localStorage를 못 쓰면 이 탭에서만이라도 한 번만 보이게 한다.
+      seen = sessionStorage.getItem(SEEN_KEY) === "1";
+      sessionStorage.setItem(SEEN_KEY, "1");
+    } catch {
+      // 저장소를 전혀 못 쓰면(사생활 보호 모드 등) 매번 보여도 문제없다. 탭하면 바로 넘어간다.
+    }
   }
 
   root.classList.add("js", seen ? "splash-skip" : "splash-on");

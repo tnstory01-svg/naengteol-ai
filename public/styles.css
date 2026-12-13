@@ -169,14 +169,6 @@ h3 {
   font-size: 1.03rem;
 }
 
-.status-strip {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.status-pill,
 .chip {
   display: inline-flex;
   align-items: center;
@@ -189,23 +181,6 @@ h3 {
   color: var(--muted);
   font-size: 0.84rem;
   font-weight: 800;
-}
-
-.status-pill {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.status-pill.ready {
-  border-color: rgba(33, 110, 78, 0.25);
-  background: rgba(33, 110, 78, 0.1);
-  color: var(--green-strong);
-}
-
-.status-pill.fallback {
-  border-color: rgba(197, 138, 28, 0.3);
-  background: rgba(197, 138, 28, 0.12);
-  color: #6c4b09;
 }
 
 .layout {
@@ -1336,10 +1311,6 @@ dd {
     font-size: 2.35rem;
   }
 
-  .status-strip {
-    justify-content: flex-start;
-  }
-
   .auth-panel,
   .admin-panel,
   .input-panel,
@@ -1626,11 +1597,15 @@ button, .primary-button, .secondary-button, .link-button, input, select { min-he
   }
 }
 
-.hub-auth-actions, .hub-form { display: grid; gap: 0.75rem; }
-.hub-auth-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 1rem; }
+.hub-form { display: grid; gap: 0.75rem; }
+/* 로그인 ↔ 회원가입 전환은 폼 아래 한 줄 링크로 둔다(두 버튼 중 하나를 고르게 하지 않음). */
+.form-switch { margin: 0; color: var(--muted); font-size: 0.9rem; }
+.link-like-button { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--green-strong); font-weight: 800; text-decoration: underline; }
 .hub-form { max-width: 32rem; }
 .hub-form input { width: 100%; }
 .status-message.error { color: var(--danger, #a32121); }
+/* 생활도구 안내는 화면을 내려도 위에 붙어 따라온다(목록 아래에서 지워도 "되돌리기"가 보이게). */
+#toolsStatus:not(:empty) { position: sticky; top: 8px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 10px 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow); }
 #mergeSteps, #pantryList, #historyList { padding-inline-start: 1.25rem; }
 
 .tool-list { display: grid; gap: .75rem; padding: 0; list-style: none; }
@@ -2185,15 +2160,14 @@ html:not(.js) .splash,
   color: #fff;
 }
 
-.home-header .status-strip {
-  justify-content: flex-start;
-  gap: 6px;
-}
-
-.home-header .status-pill {
-  min-height: 26px;
-  padding: 3px 9px;
-  font-size: 0.74rem;
+/* 서버에 문제가 있을 때만 나타나는 안내(평소에는 hidden). */
+.service-notice {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--tomato-soft);
+  color: var(--danger);
+  font-size: 0.9rem;
   font-weight: 700;
 }
 
@@ -2499,7 +2473,127 @@ button.drill-crumb:hover {
   100% { background-color: #fff; }
 }
 
+/* 1단계: 담은 재료 칸. 무엇을 담았는지 아래로 내려가지 않고 이 자리에서 확인한다. */
+.column-hint {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.picked-tray {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.picked-tray-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.picked-tray-head b {
+  color: var(--green-strong);
+}
+
+.picked-source {
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.picked-list {
+  min-height: 32px;
+}
+
+.picked-chip {
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green-strong);
+  cursor: pointer;
+}
+
+.picked-chip span {
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.picked-status {
+  min-height: 0;
+  margin: 0;
+}
+
+.picked-submit {
+  justify-self: stretch;
+}
+
+/* "모두 비우기"처럼 위험하지 않은 보조 동작: 빨간 삭제 버튼과 구분한다. */
+.plain-button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+/* 지운 직후 안내 옆의 "되돌리기" */
+.undo-button {
+  min-height: 36px;
+  margin-left: 4px;
+  padding: 0 12px;
+  border: 1px solid var(--green);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--green-strong);
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
 /* 3단계 결과 */
+/* 결과가 나오기 전(리포트 숨김)에는 메뉴 칸이 한 줄을 다 쓴다. */
+.home-flow .report-panel[hidden] + .results-section {
+  grid-column: 1 / -1;
+}
+
+.recipe-missing {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.recipe-missing strong {
+  margin-right: 6px;
+  color: var(--ink);
+}
+
+/* 분량·조리 순서·출처는 펼쳐 볼 때만 보인다. */
+.recipe-details {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.recipe-details > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--green-strong);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.recipe-details-body {
+  display: grid;
+  gap: 14px;
+  padding-top: 6px;
+}
 .home-flow .report-panel #bestSavings {
   color: var(--green-strong);
 }
