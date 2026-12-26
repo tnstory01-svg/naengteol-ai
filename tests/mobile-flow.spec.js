@@ -56,6 +56,8 @@ test("same-origin guest data and menu selection survive registration and a new l
   await page.locator("#registerEmail").fill(email);
   await page.locator("#registerDisplayName").fill("브라우저 검증");
   await page.locator("#registerPassword").fill(password);
+  await page.locator("#registerAgeConsent").check();
+  await page.locator("#registerPrivacyConsent").check();
   await page.locator("#registerForm button[type=submit]").click();
   await expect(page.locator("#sessionEmail")).toHaveText(email);
   await expect(page.locator("#pantryList")).toContainText("계란");

@@ -56,6 +56,8 @@ test("existing accounts explicitly import guest data and see it immediately", as
   await page.locator("#registerEmail").fill(email);
   await page.locator("#registerDisplayName").fill("가져오기 검증");
   await page.locator("#registerPassword").fill(password);
+  await page.locator("#registerAgeConsent").check();
+  await page.locator("#registerPrivacyConsent").check();
   await page.locator("#registerForm button[type=submit]").click();
   await expect(page.locator("#sessionEmail")).toHaveText(email);
   await page.locator("#logoutButton").click();
@@ -94,6 +96,8 @@ test.describe("request recovery", () => {
     await page.locator("#registerEmail").fill(email);
     await page.locator("#registerDisplayName").fill("세션 경합 검증");
     await page.locator("#registerPassword").fill("BrowserContract!234");
+    await page.locator("#registerAgeConsent").check();
+    await page.locator("#registerPrivacyConsent").check();
     await page.locator("#registerForm button[type=submit]").click();
     await expect(page.locator("#sessionEmail")).toHaveText(email);
     await page.reload();
@@ -123,6 +127,8 @@ test.describe("request recovery", () => {
     await page.locator("#registerEmail").fill(email);
     await page.locator("#registerDisplayName").fill("내역 조회 검증");
     await page.locator("#registerPassword").fill("BrowserContract!234");
+    await page.locator("#registerAgeConsent").check();
+    await page.locator("#registerPrivacyConsent").check();
     await page.locator("#registerForm button[type=submit]").click();
     await expect(page.locator("#sessionEmail")).toHaveText(email);
     await page.goto("/");
@@ -171,6 +177,8 @@ test.describe("request recovery", () => {
     await page.locator("#registerEmail").fill(`retry-${testInfo.project.name}-${Date.now()}@example.com`);
     await page.locator("#registerDisplayName").fill("재시도 검증");
     await page.locator("#registerPassword").fill("BrowserContract!234");
+    await page.locator("#registerAgeConsent").check();
+    await page.locator("#registerPrivacyConsent").check();
     await page.locator("#registerForm button[type=submit]").click();
     await expect(page.locator("#historyList li")).toHaveCount(1);
   });

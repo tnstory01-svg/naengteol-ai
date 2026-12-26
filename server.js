@@ -696,6 +696,10 @@ async function handleRegister(request, response) {
     throw new HttpError(400, "게스트 병합 요청 키가 필요합니다.");
   }
 
+  if (payload.ageConfirmed !== true || payload.privacyConsent !== true) {
+    throw new HttpError(400, "만 14세 이상 확인과 개인정보 수집·이용 필수 동의가 필요합니다.");
+  }
+
   const email = normalizeEmail(payload.email);
   const displayName = normalizeDisplayName(payload.displayName, email);
   const password = String(payload.password || "");

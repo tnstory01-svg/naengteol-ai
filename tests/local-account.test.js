@@ -2,6 +2,7 @@ import { beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   LOCAL_AUTH_KEYS,
+  clearAllLocalData,
   createLocalPantryItem,
   deleteLocalPantryItem,
   getLocalSession,
@@ -15,9 +16,15 @@ import {
   updateLocalPantryItem
 } from "../public/shared/local-account.js";
 
-function installMemoryStorage() {
+function createMemoryStorage() {
   const store = new Map();
-  globalThis.localStorage = {
+  const storage = {
+    get length() {
+      return store.size;
+    },
+    key(index) {
+      return [...store.keys()][index] ?? null;
+    },
     getItem(key) {
       return store.has(key) ? store.get(key) : null;
     },
@@ -31,29 +38,47 @@ function installMemoryStorage() {
       store.clear();
     }
   };
-  return store;
+  return { store, storage };
 }
+
+const CONSENT = { ageConfirmed: true, privacyConsent: true };
 
 describe("browser local-only account and storage module", () => {
   let store;
+  let sessionStore;
 
   beforeEach(() => {
-    store = installMemoryStorage();
+    const local = createMemoryStorage();
+    const session = createMemoryStorage();
+    store = local.store;
+    sessionStore = session.store;
+    globalThis.localStorage = local.storage;
+    globalThis.sessionStorage = session.storage;
   });
 
-  test("validates email and password rules and never stores plaintext passwords", async () => {
+  test("validates consent, email, and password rules and never stores plaintext passwords", async () => {
     await assert.rejects(
-      () => registerLocalAccount({ email: "invalid-email", displayName: "테스터", password: "ValidPassword123" }),
+      () => registerLocalAccount({ email: "user@example.com", displayName: "테스터", password: "ValidPassword123" }),
       (error) => error.status === 400
     );
 
     await assert.rejects(
-      () => registerLocalAccount({ email: "user@example.com", displayName: "테스터", password: "short1" }),
+      () => registerLocalAccount({ email: "user@example.com", displayName: "테스터", password: "ValidPassword123", ageConfirmed: true, privacyConsent: false }),
+      (error) => error.status === 400
+    );
+
+    await assert.rejects(
+      () => registerLocalAccount({ email: "invalid-email", displayName: "테스터", password: "ValidPassword123", ...CONSENT }),
+      (error) => error.status === 400
+    );
+
+    await assert.rejects(
+      () => registerLocalAccount({ email: "user@example.com", displayName: "테스터", password: "short1", ...CONSENT }),
       (error) => error.status === 400 && Array.isArray(error.details) && error.details.length > 0
     );
 
     await assert.rejects(
-      () => registerLocalAccount({ email: "user@example.com", displayName: "테스터", password: "onlyletterslong" }),
+      () => registerLocalAccount({ email: "user@example.com", displayName: "테스터", password: "onlyletterslong", ...CONSENT }),
       (error) => error.status === 400 && Array.isArray(error.details) && error.details.length > 0
     );
 
@@ -61,7 +86,8 @@ describe("browser local-only account and storage module", () => {
     const registered = await registerLocalAccount({
       email: "User@Example.com",
       displayName: "로컬 테스터",
-      password
+      password,
+      ...CONSENT
     });
 
     assert.equal(registered.authenticated, true);
@@ -72,9 +98,10 @@ describe("browser local-only account and storage module", () => {
     const rawUsers = store.get(LOCAL_AUTH_KEYS.users) || "";
     assert.equal(rawUsers.includes(password), false, "plaintext password must never be stored");
     assert.match(rawUsers, /pbkdf2\$|sha256\$/);
+    assert.match(rawUsers, /privacyConsentAt/);
 
     await assert.rejects(
-      () => registerLocalAccount({ email: "user@example.com", displayName: "중복", password }),
+      () => registerLocalAccount({ email: "user@example.com", displayName: "중복", password, ...CONSENT }),
       (error) => error.status === 409
     );
   });
@@ -83,7 +110,8 @@ describe("browser local-only account and storage module", () => {
     await registerLocalAccount({
       email: "fridge@example.com",
       displayName: "냉털 유저",
-      password: "FridgeUser2026"
+      password: "FridgeUser2026",
+      ...CONSENT
     });
     assert.equal(getLocalSession().authenticated, true);
     assert.equal(getLocalSession().user.email, "fridge@example.com");
@@ -111,7 +139,6 @@ describe("browser local-only account and storage module", () => {
       recommendationId: "rec-1",
       recipe: { id: "r-1", name: "두부김치", estimatedSavings: 8500 }
     });
-    // 같은 추천 ID 중복 선택은 중복 기록하지 않는다.
     const replay = recordLocalMenuSelection(null, {
       recommendationId: "rec-1",
       recipe: { id: "r-1", name: "두부김치", estimatedSavings: 8500 }
@@ -122,7 +149,8 @@ describe("browser local-only account and storage module", () => {
     const registered = await registerLocalAccount({
       email: "merge@example.com",
       displayName: "병합 유저",
-      password: "MergeUser2026"
+      password: "MergeUser2026",
+      ...CONSENT
     });
     assert.equal(registered.merge?.status, "completed");
     assert.equal(listLocalPantry(registered.user.id).items.length, 1);
@@ -130,7 +158,6 @@ describe("browser local-only account and storage module", () => {
     assert.equal(listLocalHistory(registered.user.id).totalSavings, 8500);
     assert.equal(listLocalHistory(null).logs.length, 0);
 
-    // 로그아웃 후 게스트 재료 추가 -> 다시 로그인 후 명시적 병합
     logoutLocalAccount();
     createLocalPantryItem(null, { name: "계란", quantity: "6알" });
     await loginLocalAccount({ email: "merge@example.com", password: "MergeUser2026" });
@@ -144,11 +171,12 @@ describe("browser local-only account and storage module", () => {
     );
   });
 
-  test("supports local pantry create, update, and delete", async () => {
+  test("supports local pantry CRUD and wipes all naengteol browser data on clearAllLocalData", async () => {
     const { user } = await registerLocalAccount({
       email: "pantry@example.com",
       displayName: "재료 유저",
-      password: "PantryUser2026"
+      password: "PantryUser2026",
+      ...CONSENT
     });
 
     const { item } = createLocalPantryItem(user.id, { name: "대파", quantity: "1단", expiresAt: "" });
@@ -160,5 +188,17 @@ describe("browser local-only account and storage module", () => {
 
     deleteLocalPantryItem(user.id, item.id);
     assert.equal(listLocalPantry(user.id).items.length, 0);
+
+    createLocalPantryItem(user.id, { name: "김치" });
+    globalThis.localStorage.setItem("naengteol:notes", "[]");
+    globalThis.sessionStorage.setItem("naengteol:support-chat", "[]");
+    globalThis.localStorage.setItem("unrelated:key", "keep");
+
+    clearAllLocalData();
+    assert.equal(getLocalSession().authenticated, false);
+    assert.equal(listLocalPantry(user.id).items.length, 0);
+    assert.equal(store.has("naengteol:notes"), false);
+    assert.equal(sessionStore.has("naengteol:support-chat"), false);
+    assert.equal(store.get("unrelated:key"), "keep");
   });
 });

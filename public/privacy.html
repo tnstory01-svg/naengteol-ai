@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>개인정보 처리방침 | 냉털</title>
+  <meta name="description" content="냉장고 털기(자취생의 모든것) 개인정보 처리방침 — 수집 항목, 보유 기간, 국외 이전, 쿠키 및 브라우저 저장소 안내">
+  <link rel="stylesheet" href="./styles.css?v=privacy-1">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="app-nav tab-bar" aria-label="주요 탐색">
+      <a class="nav-link" data-tab="home" href="./">냉장고 털기</a>
+      <a class="nav-link" data-tab="catalog" href="./ingredients.html">재료 도감</a>
+      <a class="nav-link" data-tab="tools" href="./tools.html">생활도구</a>
+      <a class="nav-link" data-tab="me" href="./me.html">내 정보</a>
+    </nav>
+  </header>
+
+  <main class="app-shell hub-shell privacy-doc">
+    <h1>개인정보 처리방침</h1>
+    <p class="lead-copy">냉장고 털기(자취생의 모든것, 이하 ‘서비스’)는 대한민국 「개인정보 보호법」 제30조에 따라 이용자의 개인정보를 보호하고 이와 관련한 고충을 신속하게 처리하기 위해 다음과 같이 개인정보 처리방침을 수립·공개합니다.</p>
+    <p class="muted-copy">시행일: 2026년 12월 26일</p>
+
+    <section class="panel" id="purpose" aria-labelledby="purposeTitle">
+      <h2 id="purposeTitle">제1조 (개인정보의 처리 목적)</h2>
+      <p>서비스는 다음의 목적을 위하여 개인정보를 처리합니다. 처리하고 있는 개인정보는 다음의 목적 이외의 용도로는 이용되지 않으며, 이용 목적이 변경되는 경우에는 「개인정보 보호법」 제18조에 따라 별도의 동의를 받는 등 필요한 조치를 이행합니다.</p>
+      <ul>
+        <li>회원 가입 의사 확인, 본인 식별·인증, 로그인 세션 유지 및 계정 관리</li>
+        <li>보유 식재료, 메뉴 선택 기록, 예상 절약 금액, 바로가기 등 개인화 기능 저장 및 조회</li>
+        <li>비로그인(게스트) 상태에서 저장한 재료·메뉴 선택 기록의 계정 병합</li>
+        <li>비정상 요청·부정 이용 방지 및 보안 유지(접속 IP 해시 기반 접근 제한 포함)</li>
+        <li>문의 챗봇 질문에 대한 자동 안내 및 응답 제공</li>
+      </ul>
+    </section>
+
+    <section class="panel" id="items" aria-labelledby="itemsTitle">
+      <h2 id="itemsTitle">제2조 (처리하는 개인정보 항목 및 수집 방법)</h2>
+      <p>서비스는 운영 환경(서버 데이터베이스 연결 모드 또는 브라우저 로컬 연결 모드)에 따라 아래 항목을 최소한으로 수집·처리합니다.</p>
+      <h3>1. 회원가입 시 필수 입력 항목</h3>
+      <ul>
+        <li>이메일 주소, 이름(표시명), 비밀번호</li>
+        <li>비밀번호는 원문으로 저장하지 않으며, 서버 연결 시 <code>scrypt</code> 단방향 해시, 브라우저 로컬 연결 시 랜덤 솔트와 <code>PBKDF2-SHA256</code>(또는 <code>SHA-256</code>) 해시 값만 보관합니다.</li>
+      </ul>
+      <h3>2. 서비스 이용 과정에서 이용자가 직접 입력하는 항목</h3>
+      <ul>
+        <li>보유 식재료 정보(재료명, 수량, 소비 기한), 추천 요청 재료·조리 조건, 선택한 메뉴 기록</li>
+        <li>생활도구 장바구니 목록, 메모 내용, 문의 챗봇 질문 내용</li>
+      </ul>
+      <h3>3. 서비스 이용 과정에서 자동 생성·수집되는 항목 (서버 연결 시)</h3>
+      <ul>
+        <li>로그인 세션 토큰 해시(<code>token_hash</code>), CSRF 보안 토큰, 게스트 세션 쿠키(<code>fi_guest</code>)</li>
+        <li>브라우저·기기 식별 문자열(<code>User-Agent</code>, 최대 240자), 접속 IP 주소의 일방향 <code>SHA-256</code> 해시(<code>ip_hash</code>, 원문 IP 미보관)</li>
+      </ul>
+      <h3>4. 브라우저 로컬 저장 항목 (<code>localStorage</code> / <code>sessionStorage</code>)</h3>
+      <ul>
+        <li>모든 모드 공통: 장바구니, 메모, 최근 입력 재료·조리 시간, 현재 탭의 최근 추천 결과 및 문의 대화</li>
+        <li>서버 저장 미연결(로컬 연결) 모드: 이 브라우저 내부에만 저장되는 로컬 계정(이메일, 이름, 해시된 비밀번호), 로컬 세션, 저장 재료, 메뉴 선택 기록</li>
+        <li>브라우저 로컬 데이터는 이용자 기기 밖으로 전송되지 않으나, 공용 PC·타인과 공유하는 기기에서는 이용 후 로그아웃하거나 <a class="text-link" href="./me.html">내 정보</a> 화면에서 로컬 데이터를 삭제해 주세요.</li>
+      </ul>
+    </section>
+
+    <section class="panel" id="retention" aria-labelledby="retentionTitle">
+      <h2 id="retentionTitle">제3조 (개인정보의 처리 및 보유 기간)</h2>
+      <p>서비스는 법령에 따른 개인정보 보유·이용 기간 또는 이용자로부터 동의받은 기간 내에서 개인정보를 처리·보유합니다.</p>
+      <ul>
+        <li><strong>회원 계정, 저장 재료, 메뉴 선택 기록, 바로가기</strong>: 회원 탈퇴(계정 삭제) 또는 이용자의 삭제 요청 시까지</li>
+        <li><strong>로그인 세션(<code>fi_session</code> 및 서버 세션 기록)</strong>: 로그인 후 기본 7일(환경 설정에 따라 최대 30일) 경과 또는 로그아웃 시 즉시 파기</li>
+        <li><strong>비로그인 게스트 세션(<code>fi_guest</code>)</strong>: 마지막 이용 후 30일 경과 시 만료·정리 (회원가입·병합 완료 시 게스트 쿠키 즉시 삭제; 병합 감사 로그는 중복 처리 방지 및 무결성 유지를 위해 최소 식별자만 유지)</li>
+        <li><strong>미선택 추천 노출 로그</strong>: 생성 후 기본 30일 경과 시 주기적 파기</li>
+        <li><strong>브라우저 로컬 저장 데이터</strong>: 이용자가 ‘이 브라우저 저장 데이터 모두 삭제’ 버튼을 누르거나 브라우저 저장소를 초기화할 때까지</li>
+        <li>관계 법령에 따라 보존할 필요가 있는 경우에는 해당 법령에서 정한 기간 동안 별도 보관합니다.</li>
+      </ul>
+    </section>
+
+    <section class="panel" id="destruction" aria-labelledby="destructionTitle">
+      <h2 id="destructionTitle">제4조 (개인정보의 파기 절차 및 방법)</h2>
+      <ul>
+        <li><strong>파기 절차</strong>: 보유 기간이 경과하거나 처리 목적이 달성된 개인정보, 또는 이용자가 삭제를 요청한 개인정보는 지체 없이 파기합니다.</li>
+        <li><strong>파기 방법</strong>: 전자적 파일 형태로 기록·저장된 개인정보는 복구·재생할 수 없는 기술적 방법으로 영구 삭제합니다.</li>
+        <li><strong>브라우저 로컬 데이터 파기</strong>: <a class="text-link" href="./me.html">내 정보</a> 화면의 <strong>‘이 브라우저 저장 데이터 모두 삭제’</strong> 버튼 또는 브라우저의 사이트 데이터 삭제 기능을 통해 언제든지 즉시 삭제할 수 있습니다.</li>
+      </ul>
+    </section>
+
+    <section class="panel" id="third-party" aria-labelledby="thirdPartyTitle">
+      <h2 id="thirdPartyTitle">제5조 (개인정보의 제3자 제공)</h2>
+      <p>서비스는 이용자의 개인정보를 제1조에서 명시한 범위 내에서만 처리하며, 이용자의 별도 사전 동의가 있거나 「개인정보 보호법」 제17조·제18조 등 관계 법령에 특별한 규정이 있는 경우를 제외하고는 제3자에게 제공하지 않습니다.</p>
+    </section>
+
+    <section class="panel" id="overseas" aria-labelledby="overseasTitle">
+      <h2 id="overseasTitle">제6조 (개인정보 처리 위탁 및 국외 이전)</h2>
+      <p>서비스는 안정적인 웹 호스팅, 데이터베이스 운영 및 문의 응답 제공을 위하여 「개인정보 보호법」 제26조 및 제28조의8에 따라 아래와 같이 개인정보 처리 업무를 위탁하거나 국외로 이전(보관·처리)할 수 있습니다.</p>
+      <div class="privacy-table-wrap">
+        <table class="privacy-table">
+          <thead>
+            <tr>
+              <th scope="col">이전받는 자 (연락처)</th>
+              <th scope="col">이전 국가</th>
+              <th scope="col">이전 항목</th>
+              <th scope="col">이전 시기 및 방법</th>
+              <th scope="col">이용 목적 및 보유·이용 기간</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Vercel Inc.<br><span class="muted-copy">privacy@vercel.com</span></td>
+              <td>미국 등<br>(함수 리전 서울 <code>icn1</code> 및 글로벌 엣지)</td>
+              <td>웹·API 요청 시 전송되는 접속 정보 및 입력 데이터</td>
+              <td>서비스 이용 시 HTTPS 암호화 통신을 통해 실시간 전송</td>
+              <td>웹 애플리케이션 호스팅 및 API 실행 · 요청 처리 및 플랫폼 운영 로그 보관 기간까지</td>
+            </tr>
+            <tr>
+              <td>Supabase Inc.<br><span class="muted-copy">privacy@supabase.io</span><br>(서버 DB 연결 시)</td>
+              <td>미국 등<br>(프로젝트 설정 클라우드 리전)</td>
+              <td>이메일, 이름, 해시된 비밀번호, 세션 토큰 해시, IP 해시, <code>User-Agent</code>, 저장 재료, 메뉴 선택 기록</td>
+              <td>회원가입·로그인·저장 시 HTTPS 암호화 통신으로 전송</td>
+              <td>회원 계정·세션·냉장고 재료·선택 기록 데이터베이스 저장 및 관리 · 회원 탈퇴 또는 보유 기간 종료 시까지</td>
+            </tr>
+            <tr>
+              <td>Google LLC (Gemini API)<br><span class="muted-copy">policies.google.com/privacy</span><br>(챗봇 AI 키 활성화 시)</td>
+              <td>미국 등</td>
+              <td>문의 챗봇에 이용자가 입력한 질문 및 최근 대화 내역(최대 20건)</td>
+              <td>문의 전송 시 HTTPS 암호화 통신으로 실시간 전송</td>
+              <td>문의 챗봇 자동 답변 생성 · 응답 생성 완료 시까지(API 제공사 정책에 따름)</td>
+            </tr>
+            <tr>
+              <td>DuckDuckGo, Inc.<br><span class="muted-copy">duckduckgo.com/privacy</span><br>(챗봇 웹 검색 폴백 시)</td>
+              <td>미국 등</td>
+              <td>앱 내 안내·AI 응답이 없는 문의 질문 문구</td>
+              <td>문의 전송 시 HTTPS 암호화 통신으로 전송</td>
+              <td>관련 검색 요약·링크 조회 · 응답 반환 완료 시까지</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>문의 챗봇 이용 시 주의</strong>: 챗봇 입력창에는 비밀번호, 주민등록번호, 연락처 등 민감하거나 식별 가능한 개인정보를 입력하지 마세요.</p>
+      <p><strong>국외 이전 거부 방법 및 거부 시 불이익</strong>: 이용자는 회원가입 시 필수 동의를 거부하거나, 비로그인·로컬 연결 모드로만 이용하거나, 문의 챗봇을 사용하지 않거나, 계정 삭제를 요청함으로써 국외 이전을 거부할 수 있습니다. 다만 동의를 거부하는 경우 서버 계정 동기화, 기기 간 재료·기록 보관 등 일부 기능 이용이 제한될 수 있습니다.</p>
+    </section>
+
+    <section class="panel" id="children" aria-labelledby="childrenTitle">
+      <h2 id="childrenTitle">제7조 (만 14세 미만 아동의 개인정보 처리 제한)</h2>
+      <p>본 서비스는 「개인정보 보호법」 제22조의2에 따라 만 14세 이상 이용자를 대상으로 제공되며, 별도의 법정대리인 동의 확인 절차를 운영하지 않으므로 <strong>만 14세 미만 아동의 회원가입을 제한</strong>합니다. 만 14세 미만 아동의 개인정보가 수집된 사실이 확인되는 경우 지체 없이 해당 정보를 파기합니다.</p>
+    </section>
+
+    <section class="panel" id="rights" aria-labelledby="rightsTitle">
+      <h2 id="rightsTitle">제8조 (정보주체의 권리·의무 및 행사 방법)</h2>
+      <p>이용자는 「개인정보 보호법」 제35조~제37조에 따라 언제든지 다음의 개인정보 보호 관련 권리를 행사할 수 있습니다.</p>
+      <ul>
+        <li>개인정보 열람 요구 (가입 정보, 저장 재료, 메뉴 선택 기록은 <a class="text-link" href="./me.html">내 정보</a> 화면에서 직접 확인 가능)</li>
+        <li>오류 등이 있을 경우 정정 요구</li>
+        <li>개인정보 삭제(회원 탈퇴) 및 처리정지·동의 철회 요구</li>
+      </ul>
+      <p>브라우저에 저장된 로컬 데이터는 <a class="text-link" href="./me.html">내 정보</a> 화면에서 즉시 삭제할 수 있으며, 서버에 저장된 계정 및 개인정보의 열람·정정·삭제 요청은 제11조의 문의 창구로 접수해 주시면 지체 없이 조치하겠습니다.</p>
+    </section>
+
+    <section class="panel" id="cookies" aria-labelledby="cookiesTitle">
+      <h2 id="cookiesTitle">제9조 (자동 수집 장치의 설치·운영 및 거부에 관한 사항)</h2>
+      <ul>
+        <li><strong>필수 기능 쿠키</strong>: 서버 DB 연결 시 로그인 상태 유지를 위한 <code>fi_session</code>과 비로그인 저장 연결을 위한 <code>fi_guest</code> 쿠키를 사용합니다. 이 쿠키는 <code>HttpOnly</code>, <code>SameSite</code> 및 HTTPS 환경의 <code>Secure</code> 속성을 적용하며, 광고·행태 추적 목적의 제3자 쿠키는 사용하지 않습니다.</li>
+        <li><strong>브라우저 저장소(<code>localStorage</code> / <code>sessionStorage</code>)</strong>: 장바구니, 메모, 최근 입력 재료·조리 시간, 탭 내 추천 결과, 로컬 연결 모드 계정·재료·선택 기록을 저장합니다.</li>
+        <li><strong>거부 방법 및 불이익</strong>: 이용자는 웹 브라우저의 설정(개인정보 보호 및 보안 &gt; 쿠키 및 기타 사이트 데이터)에서 쿠키 또는 사이트 데이터 저장을 거부·삭제할 수 있습니다. 다만 저장을 거부할 경우 로그인 유지, 장바구니·메모 보관 등 일부 기능이 제한될 수 있습니다.</li>
+      </ul>
+    </section>
+
+    <section class="panel" id="security" aria-labelledby="securityTitle">
+      <h2 id="securityTitle">제10조 (개인정보의 안전성 확보 조치)</h2>
+      <p>서비스는 「개인정보 보호법」 제29조에 따라 개인정보의 안전성 확보를 위해 다음의 기술적·관리적 조치를 취하고 있습니다.</p>
+      <ul>
+        <li>비밀번호 단방향 암호화 저장(<code>scrypt</code> / <code>PBKDF2-SHA256</code>) 및 세션 토큰·IP 주소의 <code>SHA-256</code> 해시 처리</li>
+        <li><code>HttpOnly</code>·<code>SameSite</code>·<code>Secure</code> 쿠키 및 CSRF 토큰 검증, 요청 출처(Origin) 검사</li>
+        <li>콘텐츠 보안 정책(CSP), 클릭재킹 방지(<code>X-Frame-Options</code>), <code>Referrer-Policy: no-referrer</code> 등 보안 헤더 적용</li>
+        <li>데이터베이스 행 수준 보안(RLS) 및 서버 전용 권한 분리</li>
+      </ul>
+    </section>
+
+    <section class="panel" id="contact" aria-labelledby="contactTitle">
+      <h2 id="contactTitle">제11조 (개인정보 보호책임자 및 권익침해 구제방법)</h2>
+      <p>개인정보 처리에 관한 문의, 불만 처리, 열람·정정·삭제 요청은 아래 창구로 연락해 주시기 바랍니다.</p>
+      <ul>
+        <li><strong>운영 주체 / 개인정보 보호 담당</strong>: 냉장고 털기 운영자 (<code>tnstory01-svg</code>)</li>
+        <li><strong>문의 창구</strong>: <a class="text-link" href="https://github.com/tnstory01-svg/naengteol-ai/issues" target="_blank" rel="noopener noreferrer">GitHub 저장소 이슈(문의 접수)</a> 또는 앱 내 <a class="text-link" href="./tools.html#chatbot">생활도구 &gt; 문의</a></li>
+      </ul>
+      <p>개인정보 침해에 대한 피해구제나 상담이 필요하신 경우 아래 기관에 문의하실 수 있습니다.</p>
+      <ul>
+        <li>개인정보분쟁조정위원회: (국번없이) 1833-6972 (<a class="text-link" href="https://www.kopico.go.kr" target="_blank" rel="noopener noreferrer">www.kopico.go.kr</a>)</li>
+        <li>개인정보침해신고센터(한국인터넷진흥원): (국번없이) 118 (<a class="text-link" href="https://privacy.kisa.or.kr" target="_blank" rel="noopener noreferrer">privacy.kisa.or.kr</a>)</li>
+        <li>대검찰청: (국번없이) 1301 (<a class="text-link" href="https://www.spo.go.kr" target="_blank" rel="noopener noreferrer">www.spo.go.kr</a>)</li>
+        <li>경찰청: (국번없이) 182 (<a class="text-link" href="https://ecrm.police.go.kr" target="_blank" rel="noopener noreferrer">ecrm.police.go.kr</a>)</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>냉장고 털기(자취생의 모든것) · <a class="text-link" href="./privacy.html" aria-current="page">개인정보 처리방침</a> · <a class="text-link" href="./me.html">내 정보</a></p>
+  </footer>
+  <script src="./runtime-config.js"></script>
+  <script type="module" src="./support-widget.js"></script>
+</body>
+</html>

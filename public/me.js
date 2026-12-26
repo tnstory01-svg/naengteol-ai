@@ -5,6 +5,7 @@
 
 import { createApiClient, formatApiError } from "./shared/api-client.js";
 import {
+  clearAllLocalData,
   getLocalSession,
   listLocalHistory,
   listLocalPantry,
@@ -91,6 +92,7 @@ function bind() {
   $("#logoutButton").addEventListener("click", logout);
   $("#retryMergeButton").addEventListener("click", retryMerge);
   $("#importGuestButton").addEventListener("click", retryMerge);
+  $("#clearLocalDataButton")?.addEventListener("click", clearLocalDeviceData);
 }
 
 /**
@@ -191,11 +193,20 @@ async function submitLogin(event) {
  */
 async function submitRegister(event) {
   event.preventDefault();
+  const ageChecked = Boolean($("#registerAgeConsent")?.checked);
+  const privacyChecked = Boolean($("#registerPrivacyConsent")?.checked);
+  if (!ageChecked || !privacyChecked) {
+    setStatus("만 14세 이상 확인과 개인정보 수집·이용 필수 동의에 체크해 주세요.", true);
+    registerForm.reportValidity();
+    return;
+  }
   if (!registerForm.checkValidity()) {
     registerForm.reportValidity();
     return;
   }
   const payload = formPayload(registerForm);
+  payload.ageConfirmed = true;
+  payload.privacyConsent = true;
   if (!state.localMode) {
     if (!state.guestCsrfToken) {
       try {
@@ -283,6 +294,30 @@ async function logout() {
   } catch (error) {
     setStatus(formatApiError(error), true);
   }
+}
+
+/**
+ * 이 브라우저(localStorage·sessionStorage)에 저장된 앱 데이터를 모두 삭제한다.
+ */
+function clearLocalDeviceData() {
+  clearAllLocalData();
+  if (state.localMode) {
+    state.sessionVersion += 1;
+    state.authenticated = false;
+    state.user = null;
+    state.csrfToken = null;
+    state.lastMerge = null;
+    state.mergeKey = null;
+    $("#mergeSummary").classList.add("hidden");
+    $("#mergeSteps").replaceChildren();
+    $("#sessionSummary").classList.add("hidden");
+    clearList("#pantryList");
+    clearList("#historyList");
+    setStatusMessage($("#pantryStatus"), "로그인하면 저장한 재료를 확인할 수 있습니다.", false, { alertOnError: true });
+    setStatusMessage($("#historyStatus"), "‘이 요리 할래요’로 선택한 메뉴만 표시됩니다.", false, { alertOnError: true });
+    showForm("login");
+  }
+  setStatus("이 브라우저에 저장된 계정·재료·장바구니·메모 데이터를 모두 삭제했습니다.");
 }
 
 /**

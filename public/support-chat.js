@@ -58,6 +58,7 @@ export function initSupportWidget() {
           <input id="supportWidgetInput" name="message" type="text" maxlength="500" autocomplete="off" required />
           <button type="submit" class="primary-button">전송</button>
         </div>
+        <p class="muted-copy chat-privacy-note">비밀번호·연락처 등 개인정보는 입력하지 마세요. <a class="text-link" href="./privacy.html#overseas">개인정보 처리방침</a></p>
       </form>
     </div>
   `;

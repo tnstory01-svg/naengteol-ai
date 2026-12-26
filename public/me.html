@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>내 정보 | 냉털</title>
-  <link rel="stylesheet" href="./styles.css?v=login-1">
+  <link rel="stylesheet" href="./styles.css?v=privacy-1">
 </head>
 <body>
   <header class="site-header">
@@ -44,6 +44,28 @@
              minlength가 8로 되어 있어 안내와 실제 규칙이 달랐다. 서버 규칙에 맞추고 안내 문구를 추가한다. -->
         <input id="registerPassword" name="password" type="password" autocomplete="new-password" minlength="10" required aria-describedby="registerPasswordHint">
         <p id="registerPasswordHint" class="muted-copy">10자 이상, 영문과 숫자를 모두 넣어 주세요.</p>
+        <fieldset class="consent-box">
+          <legend>필수 확인 및 동의</legend>
+          <details class="consent-details">
+            <summary>개인정보 수집·이용 및 국외 처리위탁 요약 보기</summary>
+            <ul>
+              <li><strong>수집·이용 목적</strong>: 회원 식별·로그인 유지, 저장 재료·메뉴 선택 기록 관리, 부정 이용 방지</li>
+              <li><strong>수집 항목</strong>: 이메일, 이름, 비밀번호(단방향 해시 보관), 서버 연결 시 접속 기기 정보(User-Agent)·IP 해시·세션 쿠키</li>
+              <li><strong>보유·이용 기간</strong>: 회원 탈퇴 또는 삭제 요청 시까지 (세션 7일, 게스트 30일, 미선택 추천 로그 30일)</li>
+              <li><strong>국외 처리위탁·보관(서버 연결 시)</strong>: Vercel·Supabase(미국 등 클라우드) 호스팅 및 저장</li>
+              <li><strong>동의 거부 권리 및 불이익</strong>: 동의를 거부할 수 있으나, 필수 항목 미동의 시 회원가입이 제한됩니다(비로그인 추천·도감·생활도구는 이용 가능).</li>
+            </ul>
+            <p><a class="text-link" href="./privacy.html" target="_blank" rel="noopener noreferrer">개인정보 처리방침 전문 보기</a></p>
+          </details>
+          <label class="consent-check" for="registerAgeConsent">
+            <input id="registerAgeConsent" name="ageConfirmed" type="checkbox" value="true" required>
+            <span><strong>[필수]</strong> 만 14세 이상입니다. <small>(만 14세 미만은 가입이 제한됩니다)</small></span>
+          </label>
+          <label class="consent-check" for="registerPrivacyConsent">
+            <input id="registerPrivacyConsent" name="privacyConsent" type="checkbox" value="true" required>
+            <span><strong>[필수]</strong> 개인정보 수집·이용 및 서버 연결 시 국외 처리위탁·보관 안내를 확인하고 동의합니다.</span>
+          </label>
+        </fieldset>
         <button class="primary-button" type="submit">회원가입</button>
         <p class="form-switch">이미 계정이 있나요? <button class="link-like-button" type="button" id="showLogin">로그인</button></p>
       </form>
@@ -57,6 +79,13 @@
         <h3>게스트 데이터 병합</h3>
         <ul id="mergeSteps"></ul>
         <button class="secondary-button hidden" type="button" id="retryMergeButton">병합 다시 시도</button>
+      </div>
+      <div class="local-reset-box">
+        <p class="muted-copy">공용 기기에서는 이용 후 로그아웃하거나 아래 버튼으로 이 브라우저에 저장된 데이터를 삭제해 주세요.</p>
+        <div class="button-row compact-row">
+          <button class="secondary-button" type="button" id="clearLocalDataButton">이 브라우저 저장 데이터 모두 삭제</button>
+          <a class="text-link" href="./privacy.html">개인정보 처리방침</a>
+        </div>
       </div>
     </section>
 
@@ -73,8 +102,11 @@
       </article>
     </section>
   </main>
+  <footer class="site-footer">
+    <p>냉장고 털기(자취생의 모든것) · <a class="text-link" href="./privacy.html">개인정보 처리방침</a></p>
+  </footer>
   <script src="./runtime-config.js"></script>
-  <script type="module" src="./me.js?v=login-2"></script>
+  <script type="module" src="./me.js?v=privacy-1"></script>
   <script type="module" src="./support-widget.js"></script>
 </body>
 </html>

@@ -133,6 +133,8 @@ test("browser retains secure same-site cross-origin cookies for CSRF-protected m
         email: "split-origin-browser@example.com",
         displayName: "분리 출처",
         password: "StrongPass!234",
+        ageConfirmed: true,
+        privacyConsent: true,
         guestMergeIdempotencyKey: "split-origin-browser-register"
       })
     });

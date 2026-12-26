@@ -105,6 +105,8 @@ test("common sense: an expired item is flagged and never auto-picked; a taken em
   await page.locator("#registerEmail").fill(email);
   await page.locator("#registerDisplayName").fill("상식 검증");
   await page.locator("#registerPassword").fill("BrowserContract!234");
+  await page.locator("#registerAgeConsent").check();
+  await page.locator("#registerPrivacyConsent").check();
   await page.locator("#registerForm button[type=submit]").click();
   await expect(page.locator("#sessionEmail")).toHaveText(email);
   await page.locator("#logoutButton").click();
@@ -112,6 +114,8 @@ test("common sense: an expired item is flagged and never auto-picked; a taken em
   await page.locator("#registerEmail").fill(email);
   await page.locator("#registerDisplayName").fill("상식 검증");
   await page.locator("#registerPassword").fill("BrowserContract!234");
+  await page.locator("#registerAgeConsent").check();
+  await page.locator("#registerPrivacyConsent").check();
   await page.locator("#registerForm button[type=submit]").click();
   await expect(page.locator("#loginForm")).toBeVisible();
   await expect(page.locator("#loginEmail")).toHaveValue(email);
@@ -160,6 +164,8 @@ test("connected login: the top-right button and the bottom account panel open th
   await page.locator("#registerEmail").fill(email);
   await page.locator("#registerDisplayName").fill("연결 검증");
   await page.locator("#registerPassword").fill(password);
+  await page.locator("#registerAgeConsent").check();
+  await page.locator("#registerPrivacyConsent").check();
   await page.locator("#registerForm button[type=submit]").click();
   await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
   await expect(top).toHaveText("연결 검증");

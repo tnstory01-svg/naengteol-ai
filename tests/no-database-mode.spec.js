@@ -67,6 +67,8 @@ test("me page keeps the login screen visible in local mode, supports local sign-
   await page.locator("#registerEmail").fill(email);
   await page.locator("#registerDisplayName").fill("로컬 사용자");
   await page.locator("#registerPassword").fill(password);
+  await page.locator("#registerAgeConsent").check();
+  await page.locator("#registerPrivacyConsent").check();
   await page.locator("#registerForm button[type=submit]").click();
 
   await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);

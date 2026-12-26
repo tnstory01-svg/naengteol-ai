@@ -360,7 +360,17 @@ export function getLocalSession() {
 /**
  * 이 브라우저(localStorage)에 새 로컬 계정을 생성하고 즉시 로그인한다.
  */
-export async function registerLocalAccount({ email: rawEmail, displayName: rawDisplayName, password: rawPassword } = {}) {
+export async function registerLocalAccount({
+  email: rawEmail,
+  displayName: rawDisplayName,
+  password: rawPassword,
+  ageConfirmed = false,
+  privacyConsent = false
+} = {}) {
+  if (ageConfirmed !== true || privacyConsent !== true) {
+    throw createLocalError(400, "만 14세 이상 확인과 개인정보 수집·이용 필수 동의가 필요합니다.");
+  }
+
   const email = normalizeEmail(rawEmail);
   const displayName = normalizeDisplayName(rawDisplayName, email);
   const password = String(rawPassword || "");
@@ -387,6 +397,7 @@ export async function registerLocalAccount({ email: rawEmail, displayName: rawDi
     passwordHash,
     role: "user",
     status: "active",
+    privacyConsentAt: now,
     createdAt: now,
     updatedAt: now
   };
@@ -443,6 +454,44 @@ export async function loginLocalAccount({ email: rawEmail, password: rawPassword
  */
 export function logoutLocalAccount() {
   removeLocalKey(LOCAL_AUTH_KEYS.session);
+  return { ok: true };
+}
+
+/**
+ * 정보주체의 삭제 요구권(개인정보 보호법 제36조) 이행:
+ * 이 브라우저(localStorage·sessionStorage)에 저장된 앱 데이터(로컬 계정·세션·재료·기록·장바구니·메모 등)를 모두 삭제한다.
+ */
+export function clearAllLocalData() {
+  const users = readUsers();
+  const explicitKeys = [
+    LOCAL_AUTH_KEYS.users,
+    LOCAL_AUTH_KEYS.session,
+    pantryStorageKey(null),
+    historyStorageKey(null),
+    ...users.flatMap((user) => [pantryStorageKey(user.id), historyStorageKey(user.id)])
+  ];
+  for (const key of explicitKeys) {
+    removeLocalKey(key);
+  }
+  for (const storage of [globalThis.localStorage, globalThis.sessionStorage]) {
+    if (!storage || typeof storage.length !== "number" || typeof storage.key !== "function") {
+      continue;
+    }
+    try {
+      const keysToDelete = [];
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index);
+        if (typeof key === "string" && key.startsWith("naengteol:")) {
+          keysToDelete.push(key);
+        }
+      }
+      for (const key of keysToDelete) {
+        storage.removeItem(key);
+      }
+    } catch {
+      // 일부 브라우저의 사생활 보호 모드 등에서 저장소 순회가 제한되어도 명시적 키 삭제는 유지한다.
+    }
+  }
   return { ok: true };
 }
 

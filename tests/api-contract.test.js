@@ -144,6 +144,8 @@ describe("guest recommendation, selection, and merge contracts", () => {
         email: "secure-cookie@example.com",
         displayName: "보안 쿠키",
         password: "StrongPass!234",
+        ageConfirmed: true,
+        privacyConsent: true,
         guestMergeIdempotencyKey: "secure-cookie-registration"
       })
     });
@@ -282,7 +284,7 @@ describe("guest recommendation, selection, and merge contracts", () => {
     const recommendation = await recommend(guest);
     const recipe = recommendation.body.recipes[0];
     await request("/api/menu-selections", { method: "POST", headers: { cookie: guest.cookie, "x-csrf-token": guest.csrfToken }, body: JSON.stringify({ recommendationId: recommendation.body.recommendationId, recipeId: recipe.id, idempotencyKey: "before-register" }) });
-    const registered = await request("/api/auth/register", { method: "POST", headers: { cookie: guest.cookie, "x-csrf-token": guest.csrfToken }, body: JSON.stringify({ email: "guest@example.com", displayName: "게스트", password: "StrongPass!234", guestMergeIdempotencyKey: "merge-register-1" }) });
+    const registered = await request("/api/auth/register", { method: "POST", headers: { cookie: guest.cookie, "x-csrf-token": guest.csrfToken }, body: JSON.stringify({ email: "guest@example.com", displayName: "게스트", password: "StrongPass!234", ageConfirmed: true, privacyConsent: true, guestMergeIdempotencyKey: "merge-register-1" }) });
     assert.equal(registered.response.status, 201);
     assert.equal(registered.body.authenticated, true);
     assert.equal(registered.body.merge.status, "completed");
@@ -311,12 +313,14 @@ describe("guest recommendation, selection, and merge contracts", () => {
     assert.equal((await request(`/api/pantry/${created.body.item.id}`, { method: "DELETE", headers: { cookie: guest.cookie, "x-csrf-token": guest.csrfToken }, body: "{}" })).response.status, 200);
   });
 
-  test("missing guest merge key has no registration side effects", async () => {
+  test("missing guest merge key or required privacy consent has no registration side effects", async () => {
     const guest = await bootstrapGuest();
     const email = "prevalidate@example.com";
-    const malformed = await request("/api/auth/register", { method: "POST", headers: { cookie: guest.cookie, "x-csrf-token": guest.csrfToken }, body: JSON.stringify({ email, displayName: "사전 검증", password: "StrongPass!234" }) });
+    const malformed = await request("/api/auth/register", { method: "POST", headers: { cookie: guest.cookie, "x-csrf-token": guest.csrfToken }, body: JSON.stringify({ email, displayName: "사전 검증", password: "StrongPass!234", ageConfirmed: true, privacyConsent: true }) });
     assert.equal(malformed.response.status, 400);
-    const valid = await request("/api/auth/register", { method: "POST", headers: { cookie: guest.cookie, "x-csrf-token": guest.csrfToken }, body: JSON.stringify({ email, displayName: "사전 검증", password: "StrongPass!234", guestMergeIdempotencyKey: "prevalidated" }) });
+    const missingConsent = await request("/api/auth/register", { method: "POST", headers: { cookie: guest.cookie, "x-csrf-token": guest.csrfToken }, body: JSON.stringify({ email, displayName: "사전 검증", password: "StrongPass!234", guestMergeIdempotencyKey: "prevalidated-no-consent" }) });
+    assert.equal(missingConsent.response.status, 400);
+    const valid = await request("/api/auth/register", { method: "POST", headers: { cookie: guest.cookie, "x-csrf-token": guest.csrfToken }, body: JSON.stringify({ email, displayName: "사전 검증", password: "StrongPass!234", ageConfirmed: true, privacyConsent: true, guestMergeIdempotencyKey: "prevalidated" }) });
     assert.equal(valid.response.status, 201);
   });
 
@@ -342,7 +346,7 @@ describe("guest recommendation, selection, and merge contracts", () => {
     const registered = await request("/api/auth/register", {
       method: "POST",
       headers: { cookie: initialGuest.cookie, "x-csrf-token": initialGuest.csrfToken },
-      body: JSON.stringify({ email, displayName: "명시 병합", password: "StrongPass!234", guestMergeIdempotencyKey: "initial-register-merge" })
+      body: JSON.stringify({ email, displayName: "명시 병합", password: "StrongPass!234", ageConfirmed: true, privacyConsent: true, guestMergeIdempotencyKey: "initial-register-merge" })
     });
     assert.equal(registered.response.status, 201);
     const firstSession = /(?:^|,\s*)fi_session=([^;,]+)/.exec(registered.response.headers.get("set-cookie") || "")?.[1];
@@ -416,7 +420,7 @@ describe("guest recommendation, selection, and merge contracts", () => {
     const guestBoot = await request("/api/guest/session", { method: "POST", headers: { "x-forwarded-for": userIp }, body: "{}" });
     const guestCookie = (guestBoot.response.headers.get("set-cookie") || "").split(";")[0];
     const email = "security-controls@example.com";
-    const registered = await request("/api/auth/register", { method: "POST", headers: { cookie: guestCookie, "x-csrf-token": guestBoot.body.csrfToken, "x-forwarded-for": userIp }, body: JSON.stringify({ email, displayName: "보안 검증", password: "StrongPass!234", guestMergeIdempotencyKey: "security-register" }) });
+    const registered = await request("/api/auth/register", { method: "POST", headers: { cookie: guestCookie, "x-csrf-token": guestBoot.body.csrfToken, "x-forwarded-for": userIp }, body: JSON.stringify({ email, displayName: "보안 검증", password: "StrongPass!234", ageConfirmed: true, privacyConsent: true, guestMergeIdempotencyKey: "security-register" }) });
     assert.equal(registered.response.status, 201);
 
     const admin = await request("/api/auth/login", { method: "POST", headers: { "x-forwarded-for": adminIp }, body: JSON.stringify({ email: "admin@example.com", password: "AdminStrong!234" }) });
