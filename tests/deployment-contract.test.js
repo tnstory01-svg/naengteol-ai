@@ -162,11 +162,12 @@ for (const env of [{ DATABASE_MODE: "local" }, { NODE_ENV: "development", VERCEL
 
 test("Supabase outage yields safe diagnostics and recovers without local fallback", async () => {
   let healthy = false;
-  let reads = 0;
+  let healthReads = 0;
   const upstreamSecret = "upstream-secret-must-not-appear";
   const database = http.createServer((request, response) => {
-    assert.equal(request.url, "/rest/v1/rpc/check_database_health");
-    reads += 1;
+    if (request.url === "/rest/v1/rpc/check_database_health") {
+      healthReads += 1;
+    }
     response.writeHead(healthy ? 200 : 401, { "content-type": "application/json" });
     response.end(
       healthy
@@ -185,16 +186,47 @@ test("Supabase outage yields safe diagnostics and recovers without local fallbac
       assert.equal(body.details.retryable, false);
       assert.equal(body.details.upstreamStatus, 401);
       assert.equal(JSON.stringify(body).includes(upstreamSecret), false);
+
+      // DB 연결 불가 상태에서도 무상태 추천·챗봇·공공데이터 API는 정상 응답하고, 서버 인증 API는 503으로 fail-closed 한다.
+      const recommend = await fetch(`${origin}/api/recommend`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ingredientsText: "계란, 김치, 밥" })
+      });
+      const recBody = await recommend.json();
+      assert.equal(recommend.status, 200);
+      assert.equal(recBody.recipes.length, 3);
+      assert.equal(recBody.meta.logging.stored, false);
+
+      const chat = await fetch(`${origin}/api/support/chat`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ message: "로그인 어떻게 해?" })
+      });
+      const chatBody = await chat.json();
+      assert.equal(chat.status, 200);
+      assert.match(chatBody.answer, /이 브라우저\(로컬\)에서만 로그인/);
+
+      const nutrition = await fetch(`${origin}/api/public-data/nutrition?ingredient=%EA%B3%84%EB%9E%80`);
+      assert.equal(nutrition.status, 200);
+
+      const login = await fetch(`${origin}/api/auth/login`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: "{}"
+      });
+      const loginBody = await login.json();
+      assert.equal(login.status, 503);
+      assert.equal(loginBody.details.code, "DATABASE_UNAVAILABLE");
+
       healthy = true;
       const recovered = await fetch(`${origin}/health`);
       const health = await recovered.json();
       assert.equal(recovered.status, 200);
       assert.equal(health.supabaseDatabaseConfigured, true);
       assert.equal(health.localDbConfigured, false);
+      assert.equal(health.storageMode, "server");
       assert.equal(health.schemaVersion, "202612010001");
       assert.equal(health.groqConfigured, false);
       assert.equal(health.aiProvider, "fallback");
-      assert.equal(reads, 2);
+      assert.equal(healthReads, 2);
       assert.equal(logs().includes(upstreamSecret), false);
       assert.deepEqual(await readdir(directory), []);
     });

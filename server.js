@@ -143,6 +143,7 @@ let appReady;
 export async function handleRequest(request, response) {
   const requestId = randomUUID();
   let requestPath = "/";
+  let dbUnavailable = false;
   try {
     const url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
     requestPath = url.pathname;
@@ -159,14 +160,36 @@ export async function handleRequest(request, response) {
       }
 
       assertSafeRequestOrigin(request);
-      await ensureAppReady();
+      const route = `${request.method} ${url.pathname}`;
+      const isStatelessRoute = STATELESS_API_ROUTES.has(route);
+      try {
+        await ensureAppReady();
+      } catch (error) {
+        if (isStatelessRoute && isDatabaseOutageError(error)) {
+          dbUnavailable = true;
+        } else {
+          throw error;
+        }
+      }
 
       // IP 차단 목록은 DB에 있으므로 DB를 쓰지 않는 모드에서는 확인하지 않는다(요청 제한은 계속 적용).
+      // DB가 설정됐으나 일시 연결 불가인 경우에도 무상태 추천·챗봇·공공데이터 조회는 계속 응답한다.
       const isCronCleanup =
         request.method === "POST" &&
         url.pathname === "/api/internal/cleanup-sessions" &&
         hasValidCronSecret(request);
-      const ipBlock = STORAGE_DISABLED || isCronCleanup ? null : await resolveIpBlock(request);
+      let ipBlock = null;
+      if (!STORAGE_DISABLED && !isCronCleanup && !dbUnavailable) {
+        try {
+          ipBlock = await resolveIpBlock(request);
+        } catch (error) {
+          if (isStatelessRoute && isDatabaseOutageError(error)) {
+            dbUnavailable = true;
+          } else {
+            throw error;
+          }
+        }
+      }
       if (ipBlock) {
         const auth = await resolveSession(request);
         if (!auth || !isAdminUser(auth.user)) {
@@ -292,7 +315,7 @@ export async function handleRequest(request, response) {
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/support/chat") {
-      await handleSupportChat(request, response);
+      await handleSupportChat(request, response, { dbUnavailable });
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/recommendations") {
@@ -300,7 +323,7 @@ export async function handleRequest(request, response) {
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/recommend") {
-      await handleRecommend(request, response);
+      await handleRecommend(request, response, { dbUnavailable });
       return;
     }
 
@@ -796,7 +819,7 @@ async function handleSession(request, response) {
 
 // --- 문의 챗봇 핸들러 ---
 
-async function handleSupportChat(request, response) {
+async function handleSupportChat(request, response, { dbUnavailable = false } = {}) {
   // 대화 기록(history)을 함께 받으므로 본문 한도를 12KB → 32KB로 늘렸다.
   // 기록 내용은 harness.js의 trimHistory가 개수·글자 수를 다시 제한한다.
   const payload = asObject(await readJson(request, 32_000));
@@ -809,7 +832,7 @@ async function handleSupportChat(request, response) {
   const result = await createSupportReply(
     message,
     Array.isArray(payload.history) ? payload.history : [],
-    { chatbot, storageDisabled: STORAGE_DISABLED }
+    { chatbot, storageDisabled: STORAGE_DISABLED || dbUnavailable }
   );
   sendJson(response, 200, result);
 }
@@ -976,14 +999,37 @@ async function handlePublicNutrition(_request, response, url) {
   });
 }
 
-async function handleRecommend(request, response) {
-  // DB를 쓰지 않는 모드에서는 게스트 세션·저장 재료·추천 기록 없이 입력 재료만으로 추천한다.
+async function handleRecommend(request, response, { dbUnavailable = false } = {}) {
+  // DB를 쓰지 않는 모드이거나 DB 연결 장애 시에는 입력 재료만으로 무상태 추천을 제공한다.
   // 저장하는 것이 없어 CSRF 토큰도 필요 없다(출처 검사 assertSafeRequestOrigin은 그대로 적용).
-  const owner = STORAGE_DISABLED ? { userId: null, guestSessionId: null } : await requireRequestOwner(request);
+  let statelessMode = STORAGE_DISABLED || dbUnavailable;
+  let owner = { userId: null, guestSessionId: null };
+  if (!statelessMode) {
+    try {
+      owner = await requireRequestOwner(request);
+    } catch (error) {
+      if (isDatabaseOutageError(error)) {
+        statelessMode = true;
+      } else {
+        throw error;
+      }
+    }
+  }
   const payload = asObject(await readJson(request));
   const ingredients = normalizeIngredients(payload.ingredients, payload.ingredientsText);
   const preferences = normalizePreferences(payload.preferences);
-  const pantryItems = STORAGE_DISABLED ? [] : await db.listPantryItems(owner);
+  let pantryItems = [];
+  if (!statelessMode) {
+    try {
+      pantryItems = await db.listPantryItems(owner);
+    } catch (error) {
+      if (isDatabaseOutageError(error)) {
+        statelessMode = true;
+      } else {
+        throw error;
+      }
+    }
+  }
   const ingredientCheck = buildIngredientCheck({ inputIngredients: ingredients, pantryItems });
   const recommendationIngredients = ingredientCheck.recommendationIngredients;
   if (recommendationIngredients.length === 0) {
@@ -1037,10 +1083,11 @@ async function handleRecommend(request, response) {
     recipes: normalizedBase.recipes.map((recipe) => ({ ...recipe, id: randomUUID() })),
     ingredientCheck
   };
-  // DB를 쓰지 않는 모드는 추천 기록을 남기지 않는다(logging.stored=false).
-  const exposure = STORAGE_DISABLED
-    ? null
-    : await db.recordRecommendationExposure({
+  // DB를 쓰지 않는 모드이거나 DB 연결 장애 시에는 추천 기록을 남기지 않는다(logging.stored=false).
+  let exposure = null;
+  if (!statelessMode) {
+    try {
+      exposure = await db.recordRecommendationExposure({
         userId: owner.userId,
         guestSessionId: owner.guestSessionId,
         recommendationId,
@@ -1051,6 +1098,12 @@ async function handleRecommend(request, response) {
         source,
         createdAt: new Date().toISOString()
       });
+    } catch (error) {
+      if (!isDatabaseOutageError(error)) {
+        throw error;
+      }
+    }
+  }
   sendJson(response, 200, {
     recommendationId,
     ...normalized,
@@ -1172,6 +1225,15 @@ function publicUser(user) {
     status: normalizeUserStatus(user.status),
     createdAt: user.createdAt
   };
+}
+
+function isDatabaseOutageError(error) {
+  const code = error?.code || error?.details?.code;
+  return (
+    code === "DATABASE_UNAVAILABLE" ||
+    code === "DATABASE_SCHEMA_OUTDATED" ||
+    code === "DATABASE_INITIALIZATION_FAILED"
+  );
 }
 
 function isUniqueConstraintError(error) {
