@@ -3067,3 +3067,100 @@ button.drill-crumb:hover {
 .privacy-table tbody tr:last-child td {
   border-bottom: 0;
 }
+
+/* ── 셀프 탈퇴(흰 바탕 + 빨간 테두리/글자, DESIGN.md 규칙) 및 72시간 유출 공지·대응 ── */
+.danger-disclosure {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.danger-disclosure summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--danger);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.danger-button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1.5px solid var(--danger);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--danger);
+  font-weight: 800;
+}
+
+.danger-button:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+.breach-banner {
+  border: 1.5px solid var(--danger);
+  background: var(--danger-soft);
+  display: grid;
+  gap: 12px;
+}
+
+.breach-banner-item {
+  display: grid;
+  gap: 8px;
+}
+
+.breach-banner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.breach-banner-head h2 {
+  margin: 0;
+  color: var(--danger);
+}
+
+.breach-deadline-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.admin-breach-section {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 12px;
+}
+
+.breach-incident-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.breach-incident-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.breach-incident-card p {
+  margin: 0;
+}

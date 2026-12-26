@@ -9,6 +9,8 @@ import {
   escapeHtml,
   formatDateTime,
   formatKrw,
+  formPayload,
+  setFormLoading,
   setStatusMessage
 } from "../shared/ui-utils.js";
 
@@ -50,7 +52,12 @@ export async function refreshAdminOverview(context) {
 
   elements.adminRefreshButton.disabled = true;
   try {
-    state.adminOverview = await apiFetch(adminOverviewUrl(state.adminUserPage));
+    const [overview, breaches] = await Promise.all([
+      apiFetch(adminOverviewUrl(state.adminUserPage)),
+      apiFetch("/api/admin/breaches").catch(() => ({ incidents: [] }))
+    ]);
+    state.adminOverview = overview;
+    state.adminBreaches = Array.isArray(breaches?.incidents) ? breaches.incidents : [];
     renderAdminPanel(context);
     setAdminMessage(elements, "Admin data refreshed.", false);
   } catch (error) {
@@ -138,6 +145,9 @@ export function renderAdminPanel(context) {
     elements.adminUserList.innerHTML = '<span class="empty-state">Admin access is required.</span>';
     renderAdminUserPager(elements.adminUserPager, null);
     elements.adminIpBlockList.innerHTML = '<span class="empty-state">Admin access is required.</span>';
+    if (elements.adminBreachList) {
+      elements.adminBreachList.innerHTML = '<span class="empty-state">Admin access is required.</span>';
+    }
     setAdminMessage(elements, "", false);
     return;
   }
@@ -148,6 +158,9 @@ export function renderAdminPanel(context) {
     elements.adminUserList.innerHTML = '<span class="empty-state">Loading admin data.</span>';
     renderAdminUserPager(elements.adminUserPager, null);
     elements.adminIpBlockList.innerHTML = '<span class="empty-state">Loading blocked IPs.</span>';
+    if (elements.adminBreachList) {
+      elements.adminBreachList.innerHTML = '<span class="empty-state">Loading breach incidents.</span>';
+    }
     return;
   }
 
@@ -155,6 +168,9 @@ export function renderAdminPanel(context) {
   renderAdminUsers(elements.adminUserList, overview.users || [], state.user?.id);
   renderAdminUserPager(elements.adminUserPager, overview.pagination?.users || null);
   renderAdminIpBlocks(elements.adminIpBlockList, overview.ipBlocks || []);
+  if (elements.adminBreachList) {
+    renderAdminBreaches(elements.adminBreachList, state.adminBreaches || []);
+  }
 }
 
 /**
@@ -293,6 +309,127 @@ export function renderAdminIpBlocks(container, blocks) {
   }
 }
 
+function renderAdminBreaches(container, incidents) {
+  container.innerHTML = "";
+  if (!incidents.length) {
+    container.innerHTML = '<span class="empty-state">등록된 개인정보 유출 사고가 없습니다.</span>';
+    return;
+  }
+
+  const statusLabels = {
+    investigating: "조사 중",
+    notified: "이용자 통지 완료",
+    reported: "당국 신고 완료",
+    resolved: "조치 완료"
+  };
+
+  for (const incident of incidents) {
+    const row = document.createElement("article");
+    row.className = "breach-incident-card";
+    row.dataset.breachId = incident.id;
+    const deadlineText = incident.overdue
+      ? `72시간 마감 초과 (${formatDateTime(incident.deadlineAt) || incident.deadlineAt})`
+      : `72시간 마감까지 약 ${Math.max(0, Number(incident.remainingHours || 0))}시간 (${formatDateTime(incident.deadlineAt) || incident.deadlineAt})`;
+    const authorityBadge = incident.authorityReportRequired
+      ? '<span class="breach-deadline-badge">당국 72시간 신고 필수</span>'
+      : '<span class="tag">자진 신고 검토</span>';
+    row.innerHTML = `
+      <div class="breach-incident-head">
+        <strong>${escapeHtml(incident.title)}</strong>
+        <div class="recipe-meta">
+          <span class="tag">${escapeHtml(statusLabels[incident.status] || incident.status)}</span>
+          ${authorityBadge}
+          <span class="tag">${incident.publishNotice ? "사이트 공지 게시 중" : "공지 비공개"}</span>
+        </div>
+      </div>
+      <p class="muted-copy">${escapeHtml(deadlineText)} · 추정 피해 ${Number(incident.affectedUserCount || 0).toLocaleString("ko-KR")}명</p>
+      <p><strong>유출 항목:</strong> ${escapeHtml(incident.leakedItems)}</p>
+      <p class="muted-copy">이용자 통지: ${escapeHtml(incident.notifiedUsersAt ? formatDateTime(incident.notifiedUsersAt) : "미완료")} · 당국 신고: ${escapeHtml(incident.reportedToAuthorityAt ? formatDateTime(incident.reportedToAuthorityAt) : "미완료")}</p>
+      <div class="button-row compact-row">
+        <button type="button" class="secondary-button compact-button" data-breach-copy-notice="${escapeAttr(incident.id)}">통지문 복사</button>
+        <button type="button" class="secondary-button compact-button" data-breach-copy-report="${escapeAttr(incident.id)}">신고 초안 복사</button>
+        <button type="button" class="secondary-button compact-button" data-breach-toggle-publish="${escapeAttr(incident.id)}">${incident.publishNotice ? "공지 내리기" : "긴급 공지 게시"}</button>
+        <button type="button" class="secondary-button compact-button" data-breach-mark-notified="${escapeAttr(incident.id)}">통지 완료 기록</button>
+        <button type="button" class="secondary-button compact-button" data-breach-mark-reported="${escapeAttr(incident.id)}">당국 신고 기록</button>
+        <button type="button" class="danger-button compact-button" data-breach-revoke-sessions="${escapeAttr(incident.id)}">다른 세션 일괄 폐기</button>
+        ${incident.status !== "resolved" ? `<button type="button" class="secondary-button compact-button" data-breach-resolve="${escapeAttr(incident.id)}">조치 완료</button>` : ""}
+      </div>
+    `;
+    container.append(row);
+  }
+}
+
+async function copyText(text, elements, successLabel) {
+  try {
+    await navigator.clipboard.writeText(String(text || ""));
+    setAdminMessage(elements, successLabel, false);
+  } catch {
+    setAdminMessage(elements, "클립보드 복사에 실패했습니다. 브라우저 권한을 확인해 주세요.", true);
+  }
+}
+
+async function createBreachIncident(context) {
+  const { elements, apiFetch, onSecurityNoticeChanged } = context;
+  const form = elements.adminBreachForm;
+  if (!form) return;
+  const raw = formPayload(form);
+  const payload = {
+    title: raw.title,
+    leakedItems: raw.leakedItems,
+    occurredAt: raw.occurredAt,
+    summary: raw.summary,
+    mitigationSteps: raw.mitigationSteps,
+    responseMeasures: raw.responseMeasures,
+    contactInfo: raw.contactInfo,
+    involvesSensitiveOrExternalAttack: Boolean(form.querySelector("#breachExternalAttack")?.checked),
+    publishNotice: Boolean(form.querySelector("#breachPublishNotice")?.checked)
+  };
+  setFormLoading(form, true, "등록 중");
+  try {
+    await apiFetch("/api/admin/breaches", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+    form.reset();
+    await refreshAdminOverview(context);
+    await onSecurityNoticeChanged?.();
+    setAdminMessage(elements, "유출 사고가 등록되었습니다. 72시간 내 통지·신고를 진행해 주세요.", false);
+  } catch (error) {
+    setAdminMessage(elements, formatApiError(error), true);
+  } finally {
+    setFormLoading(form, false, "등록 중");
+  }
+}
+
+async function patchBreachIncident(context, incidentId, patch, successMessage) {
+  const { elements, apiFetch, onSecurityNoticeChanged } = context;
+  try {
+    await apiFetch(`/api/admin/breaches/${encodeURIComponent(incidentId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch)
+    });
+    await refreshAdminOverview(context);
+    await onSecurityNoticeChanged?.();
+    setAdminMessage(elements, successMessage, false);
+  } catch (error) {
+    setAdminMessage(elements, formatApiError(error), true);
+  }
+}
+
+async function revokeSessionsForBreach(context, incidentId) {
+  const { elements, apiFetch } = context;
+  try {
+    const result = await apiFetch(`/api/admin/breaches/${encodeURIComponent(incidentId)}/revoke-sessions`, {
+      method: "POST",
+      body: "{}"
+    });
+    await refreshAdminOverview(context);
+    setAdminMessage(elements, `현재 관리자 세션을 제외한 활성 세션 ${Number(result.revokedCount || 0)}건을 일괄 폐기했습니다.`, false);
+  } catch (error) {
+    setAdminMessage(elements, formatApiError(error), true);
+  }
+}
+
 /**
  * 관리자 패널 이벤트 바인딩과 초기화/렌더링 메서드를 묶은 컨트롤러를 생성한다.
  */
@@ -333,13 +470,68 @@ export function createAdminPanel(context) {
       }
       await unblockAdminIp(context, button.dataset.adminUnblockIp);
     });
+
+    elements.adminBreachForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      await createBreachIncident(context);
+    });
+
+    elements.adminBreachList?.addEventListener("click", async (event) => {
+      const target = event.target.closest("button");
+      if (!target) return;
+      const findIncident = (id) => (state.adminBreaches || []).find((item) => item.id === id);
+
+      if (target.dataset.breachCopyNotice) {
+        const incident = findIncident(target.dataset.breachCopyNotice);
+        if (incident) await copyText(incident.userNoticeTemplate, elements, "제34조 이용자 통지문을 클립보드에 복사했습니다.");
+        return;
+      }
+      if (target.dataset.breachCopyReport) {
+        const incident = findIncident(target.dataset.breachCopyReport);
+        if (incident) await copyText(incident.authorityReportDraft, elements, "당국 72시간 신고 초안을 클립보드에 복사했습니다.");
+        return;
+      }
+      if (target.dataset.breachTogglePublish) {
+        const incident = findIncident(target.dataset.breachTogglePublish);
+        if (incident) {
+          await patchBreachIncident(
+            context,
+            incident.id,
+            { publishNotice: !incident.publishNotice },
+            incident.publishNotice ? "사이트 긴급 공지를 내렸습니다." : "사이트 긴급 공지를 게시했습니다."
+          );
+        }
+        return;
+      }
+      if (target.dataset.breachMarkNotified) {
+        await patchBreachIncident(context, target.dataset.breachMarkNotified, { markUsersNotified: true }, "이용자 통지 완료 시각을 기록했습니다.");
+        return;
+      }
+      if (target.dataset.breachMarkReported) {
+        await patchBreachIncident(context, target.dataset.breachMarkReported, { markAuthorityReported: true }, "당국 신고 완료 시각을 기록했습니다.");
+        return;
+      }
+      if (target.dataset.breachResolve) {
+        await patchBreachIncident(context, target.dataset.breachResolve, { status: "resolved", publishNotice: false }, "사고 상태를 조치 완료로 변경했습니다.");
+        return;
+      }
+      if (target.dataset.breachRevokeSessions) {
+        await revokeSessionsForBreach(context, target.dataset.breachRevokeSessions);
+      }
+    });
   }
 
   async function hydrateOverview() {
     if (isAdminUser(state)) {
-      state.adminOverview = await apiFetch(adminOverviewUrl(state.adminUserPage));
+      const [overview, breaches] = await Promise.all([
+        apiFetch(adminOverviewUrl(state.adminUserPage)),
+        apiFetch("/api/admin/breaches").catch(() => ({ incidents: [] }))
+      ]);
+      state.adminOverview = overview;
+      state.adminBreaches = Array.isArray(breaches?.incidents) ? breaches.incidents : [];
     } else {
       state.adminOverview = null;
+      state.adminBreaches = [];
     }
   }
 

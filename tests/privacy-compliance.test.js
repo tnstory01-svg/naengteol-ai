@@ -30,6 +30,8 @@ describe("Korean PIPA (개인정보 보호법) disclosure and consent contracts"
       "제9조 (자동 수집 장치의 설치·운영 및 거부에 관한 사항)",
       "제10조 (개인정보의 안전성 확보 조치)",
       "제11조 (개인정보 보호책임자 및 권익침해 구제방법)",
+      "제12조 (개인정보 유출 시 72시간 내 통지 및 신고)",
+      "72시간",
       "Vercel Inc.",
       "Supabase Inc.",
       "Google LLC",
@@ -48,12 +50,19 @@ describe("Korean PIPA (개인정보 보호법) disclosure and consent contracts"
     }
   });
 
-  test("me.html provides mandatory age and privacy consent controls and local data deletion", async () => {
-    const html = await readFile(path.join(publicDir, "me.html"), "utf8");
-    assert.ok(html.includes('id="registerAgeConsent"'));
-    assert.ok(html.includes('id="registerPrivacyConsent"'));
-    assert.ok(html.includes('id="clearLocalDataButton"'));
-    assert.ok(html.includes("동의 거부 권리"));
+  test("me.html and index.html provide consent, DB-only self-delete, breach banner, and admin breach controls", async () => {
+    const meHtml = await readFile(path.join(publicDir, "me.html"), "utf8");
+    const indexHtml = await readFile(path.join(publicDir, "index.html"), "utf8");
+    assert.ok(meHtml.includes('id="registerAgeConsent"'));
+    assert.ok(meHtml.includes('id="registerPrivacyConsent"'));
+    assert.ok(meHtml.includes('id="clearLocalDataButton"'));
+    assert.ok(meHtml.includes('id="deleteAccountSection"'));
+    assert.ok(meHtml.includes('id="deleteAccountForm"'));
+    assert.ok(meHtml.includes('id="breachNoticeBanner"'));
+    assert.ok(meHtml.includes("동의 거부 권리"));
+    assert.ok(indexHtml.includes('id="breachNoticeBanner"'));
+    assert.ok(indexHtml.includes('id="breachForm"'));
+    assert.ok(indexHtml.includes('id="adminBreachList"'));
   });
 
   test("chatbot surfaces warn users not to enter personal information", async () => {

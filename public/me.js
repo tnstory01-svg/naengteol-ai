@@ -14,6 +14,7 @@ import {
   mergeLocalGuestToUser,
   registerLocalAccount
 } from "./shared/local-account.js";
+import { hydrateSecurityNotices } from "./shared/security-notice.js";
 import {
   formatKrw,
   formPayload,
@@ -45,6 +46,9 @@ const { apiFetch } = createApiClient({
 const $ = (selector) => document.querySelector(selector);
 const loginForm = $("#loginForm");
 const registerForm = $("#registerForm");
+const deleteAccountForm = $("#deleteAccountForm");
+const deleteAccountSection = $("#deleteAccountSection");
+const breachNoticeBanner = $("#breachNoticeBanner");
 const hubStatus = $("#hubStatus");
 // 홈에서 로그인하러 왔으면 로그인·가입 뒤 그 화면으로 돌려보낸다. 같은 사이트 주소만 받는다(다른 사이트로 보내기 방지).
 const returnUrl = safeReturnUrl(new URLSearchParams(window.location.search).get("next"));
@@ -93,6 +97,7 @@ function bind() {
   $("#retryMergeButton").addEventListener("click", retryMerge);
   $("#importGuestButton").addEventListener("click", retryMerge);
   $("#clearLocalDataButton")?.addEventListener("click", clearLocalDeviceData);
+  deleteAccountForm?.addEventListener("submit", (event) => submitDeleteAccount(event));
 }
 
 /**
@@ -104,6 +109,7 @@ async function hydrate() {
   if (!state.authenticated) {
     showForm(hash === "register" ? "register" : "login");
   }
+  await hydrateSecurityNotices({ container: breachNoticeBanner, apiFetch });
   if (await detectLocalMode()) {
     state.localMode = true;
     showLocalModeNotice();
@@ -285,6 +291,8 @@ async function logout() {
     $("#mergeSummary").classList.add("hidden");
     $("#mergeSteps").replaceChildren();
     $("#sessionSummary").classList.add("hidden");
+    deleteAccountSection?.classList.add("hidden");
+    deleteAccountForm?.reset();
     clearList("#pantryList");
     clearList("#historyList");
     setStatusMessage($("#pantryStatus"), "로그인하면 저장한 재료를 확인할 수 있습니다.", false, { alertOnError: true });
@@ -311,6 +319,8 @@ function clearLocalDeviceData() {
     $("#mergeSummary").classList.add("hidden");
     $("#mergeSteps").replaceChildren();
     $("#sessionSummary").classList.add("hidden");
+    deleteAccountSection?.classList.add("hidden");
+    deleteAccountForm?.reset();
     clearList("#pantryList");
     clearList("#historyList");
     setStatusMessage($("#pantryStatus"), "로그인하면 저장한 재료를 확인할 수 있습니다.", false, { alertOnError: true });
@@ -318,6 +328,56 @@ function clearLocalDeviceData() {
     showForm("login");
   }
   setStatus("이 브라우저에 저장된 계정·재료·장바구니·메모 데이터를 모두 삭제했습니다.");
+}
+
+/**
+ * 서버 DB 연결 상태에서 비밀번호 재확인 후 본인 계정과 서버 저장 데이터를 영구 삭제한다(개인정보 보호법 제36조).
+ */
+async function submitDeleteAccount(event) {
+  event.preventDefault();
+  if (!state.authenticated || state.localMode || !deleteAccountForm) {
+    return;
+  }
+  const confirmed = Boolean($("#deleteAccountConfirm")?.checked);
+  const password = String($("#deleteAccountPassword")?.value || "");
+  if (!password || !confirmed) {
+    setStatus("현재 비밀번호를 입력하고 탈퇴 확인에 체크해 주세요.", true);
+    deleteAccountForm.reportValidity();
+    return;
+  }
+  setFormLoading(deleteAccountForm, true, "탈퇴 처리 중");
+  setStatus("");
+  try {
+    await apiFetch("/api/auth/account/delete", {
+      method: "POST",
+      body: JSON.stringify({ password, confirmDelete: true })
+    });
+    state.sessionVersion += 1;
+    state.authenticated = false;
+    state.user = null;
+    state.csrfToken = null;
+    state.guestCsrfToken = null;
+    state.lastMerge = null;
+    state.mergeKey = null;
+    deleteAccountForm.reset();
+    if (deleteAccountSection) {
+      deleteAccountSection.open = false;
+      deleteAccountSection.classList.add("hidden");
+    }
+    $("#mergeSummary").classList.add("hidden");
+    $("#mergeSteps").replaceChildren();
+    $("#sessionSummary").classList.add("hidden");
+    clearList("#pantryList");
+    clearList("#historyList");
+    setStatusMessage($("#pantryStatus"), "로그인하면 저장한 재료를 확인할 수 있습니다.", false, { alertOnError: true });
+    setStatusMessage($("#historyStatus"), "‘이 요리 할래요’로 선택한 메뉴만 표시됩니다.", false, { alertOnError: true });
+    showForm("login");
+    setStatus("회원 탈퇴가 완료되었습니다. 계정과 저장 데이터가 삭제되었습니다.");
+  } catch (error) {
+    setStatus(formatApiError(error), true);
+  } finally {
+    setFormLoading(deleteAccountForm, false, "탈퇴 처리 중");
+  }
 }
 
 /**
@@ -488,6 +548,7 @@ function applySession(data) {
   state.user = data.user || null;
   state.csrfToken = data.csrfToken || null;
   $("#sessionSummary").classList.toggle("hidden", !state.authenticated);
+  deleteAccountSection?.classList.toggle("hidden", !state.authenticated || state.localMode);
   if (state.authenticated) {
     loginForm.classList.add("hidden");
     registerForm.classList.add("hidden");

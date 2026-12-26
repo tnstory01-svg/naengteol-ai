@@ -34,6 +34,7 @@ import {
   logoutLocalAccount,
   updateLocalPantryItem
 } from "./shared/local-account.js";
+import { hydrateSecurityNotices } from "./shared/security-notice.js";
 import {
   daysUntil,
   dueLabel,
@@ -92,6 +93,9 @@ const adminRefreshButton = document.querySelector("#adminRefreshButton");
 const adminUserList = document.querySelector("#adminUserList");
 const adminUserPager = document.querySelector("#adminUserPager");
 const adminIpBlockList = document.querySelector("#adminIpBlockList");
+const adminBreachForm = document.querySelector("#breachForm");
+const adminBreachList = document.querySelector("#adminBreachList");
+const breachNoticeBanner = document.querySelector("#breachNoticeBanner");
 const adminMessage = document.querySelector("#adminMessage");
 const pantryForm = document.querySelector("#pantryForm");
 const pantryList = document.querySelector("#pantryList");
@@ -145,6 +149,7 @@ const state = {
   history: [],
   totalSavings: 0,
   adminOverview: null,
+  adminBreaches: [],
   adminUserPage: 1,
   explorer: getDefaultExplorerSelection()
 };
@@ -197,10 +202,13 @@ const adminPanel = createAdminPanel({
     adminUserList,
     adminUserPager,
     adminIpBlockList,
+    adminBreachForm,
+    adminBreachList,
     adminMessage
   },
   state,
-  apiFetch
+  apiFetch,
+  onSecurityNoticeChanged: () => hydrateSecurityNotices({ container: breachNoticeBanner, apiFetch })
 });
 
 bindEvents();
@@ -218,6 +226,7 @@ if (addedFromCatalog) {
 // 서버 상태(/health)를 먼저 확인한다.
 // 서버 저장이 꺼져 있거나 연결 불가면 로그인·재료·기록을 숨기지 않고 이 브라우저 로컬 연결 모드로 동작한다.
 await hydrateHealth();
+await hydrateSecurityNotices({ container: breachNoticeBanner, apiFetch });
 if (state.storageDisabled) {
   applyLocalOnlyUi();
   await hydrateSession();
@@ -924,6 +933,7 @@ function clearAuthState() {
   state.history = [];
   state.totalSavings = 0;
   state.adminOverview = null;
+  state.adminBreaches = [];
   state.adminUserPage = 1;
 }
 

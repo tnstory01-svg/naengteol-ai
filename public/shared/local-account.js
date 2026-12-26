@@ -20,7 +20,7 @@ export const LOCAL_AUTH_KEYS = Object.freeze({
 
 const MIN_PASSWORD_LENGTH = 10;
 const MAX_PASSWORD_LENGTH = 128;
-const PBKDF2_ITERATIONS = 10_000;
+const PBKDF2_ITERATIONS = 100_000;
 
 function createLocalError(status, message, details = undefined) {
   const error = new Error(message);

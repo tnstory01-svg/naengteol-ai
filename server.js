@@ -17,6 +17,7 @@ import {
   verifyPassword
 } from "./lib/auth.js";
 import { createAdminHandlers, isAdminUser, normalizeUserRole, normalizeUserStatus } from "./lib/admin.js";
+import { toPublicBreachNotice } from "./lib/breach.js";
 import { createChatbotHarness } from "./lib/chatbot/harness.js";
 import { buildKnowledgePack } from "./lib/chatbot/knowledge.js";
 import { createSupportReply } from "./lib/chatbot/support.js";
@@ -103,13 +104,14 @@ const LEGACY_REDIRECTS = new Map([
   ["/register.html", "/me.html#register"]
 ]);
 
-// DB 없이도 처리하는 API (공공 레시피·식재료 시세·영양·소비기한 조회 포함: DATABASE_MODE=none에서도 시드 폴백으로 200 응답)
+// DB 없이도 처리하는 API (공공 레시피·식재료 시세·영양·소비기한 조회 및 공개 보안 공지 포함)
 const STATELESS_API_ROUTES = new Set([
   "POST /api/recommend",
   "POST /api/support/chat",
   "GET /api/public-data/recipes",
   "GET /api/public-data/prices",
-  "GET /api/public-data/nutrition"
+  "GET /api/public-data/nutrition",
+  "GET /api/notices/security"
 ]);
 
 // 문의 챗봇: Gemini 하네스 + 앱 지식 묶음(서버 시작 시 한 번 생성)
@@ -288,6 +290,17 @@ export async function handleRequest(request, response) {
       await handleSession(request, response);
       return;
     }
+    if (
+      (request.method === "POST" && url.pathname === "/api/auth/account/delete") ||
+      (request.method === "DELETE" && url.pathname === "/api/auth/account")
+    ) {
+      await handleDeleteAccount(request, response);
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/notices/security") {
+      await handlePublicSecurityNotices(request, response, { dbUnavailable });
+      return;
+    }
     if (request.method === "POST" && url.pathname === "/api/guest/merge") {
       await handleGuestMerge(request, response);
       return;
@@ -345,6 +358,24 @@ export async function handleRequest(request, response) {
     const adminIpBlockMatch = url.pathname.match(/^\/api\/admin\/ip-blocks\/([^/]+)$/);
     if (adminIpBlockMatch && request.method === "DELETE") {
       await adminHandlers.handleAdminIpUnblock(request, response, decodeRouteParam(adminIpBlockMatch[1]));
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/admin/breaches") {
+      await adminHandlers.handleAdminBreachList(request, response);
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/admin/breaches") {
+      await adminHandlers.handleAdminBreachCreate(request, response);
+      return;
+    }
+    const adminBreachRevokeMatch = url.pathname.match(/^\/api\/admin\/breaches\/([^/]+)\/revoke-sessions$/);
+    if (adminBreachRevokeMatch && request.method === "POST") {
+      await adminHandlers.handleAdminBreachRevokeSessions(request, response, decodeRouteParam(adminBreachRevokeMatch[1]));
+      return;
+    }
+    const adminBreachMatch = url.pathname.match(/^\/api\/admin\/breaches\/([^/]+)$/);
+    if (adminBreachMatch && request.method === "PATCH") {
+      await adminHandlers.handleAdminBreachUpdate(request, response, decodeRouteParam(adminBreachMatch[1]));
       return;
     }
 
@@ -765,6 +796,10 @@ async function handleLogin(request, response) {
     throw new HttpError(401, "이메일 또는 비밀번호가 올바르지 않습니다.");
   }
 
+  if (!rateLimiter.enforceKey(`auth-email:${hashClientAddress(email)}`, response, 10, 60_000)) {
+    return;
+  }
+
   const userRecord = await db.findUserByEmail(email);
   // 계정이 없어도 같은 scrypt 검증을 거쳐 응답 시간이 같게 한다(시간 차로 가입 여부를 알아내지 못하게).
   dummyPasswordHashPromise ||= hashPassword(createSessionToken());
@@ -819,6 +854,56 @@ async function handleSession(request, response) {
     user: publicUser(auth.user),
     csrfToken: auth.session.csrfToken
   });
+}
+
+async function handleDeleteAccount(request, response) {
+  const auth = await requireSession(request, { requireCsrf: true });
+  if (!rateLimiter.enforceKey(`auth-email:${hashClientAddress(auth.user.email)}`, response, 10, 60_000)) {
+    return;
+  }
+  const payload = asObject(await readJson(request, 8_000));
+  if (payload.confirmDelete !== true) {
+    throw new HttpError(400, "회원 탈퇴 확인 체크가 필요합니다.");
+  }
+  const password = String(payload.password || "");
+  const userRecord = await db.findUserById(auth.user.id);
+  if (!userRecord || !password || !(await verifyPassword(password, userRecord.passwordHash))) {
+    throw new HttpError(401, "비밀번호가 올바르지 않습니다.");
+  }
+
+  const result = await db.deleteUserAccount(auth.user.id);
+  if (result?.outcome === "last_active_admin") {
+    throw new HttpError(400, "마지막 활성 관리자 계정은 스스로 탈퇴할 수 없습니다. 다른 관리자를 지정한 뒤 진행해 주세요.");
+  }
+  if (result?.outcome !== "deleted") {
+    throw new HttpError(404, "계정을 찾을 수 없습니다.");
+  }
+
+  requestContextCache.delete(request);
+  adminHandlers.clearAdminOverviewCache();
+  sendJson(
+    response,
+    200,
+    { ok: true, deleted: true },
+    { "Set-Cookie": clearSessionCookie(request, { cookieName: SESSION_COOKIE_NAME }) }
+  );
+}
+
+async function handlePublicSecurityNotices(_request, response, { dbUnavailable = false } = {}) {
+  if (STORAGE_DISABLED || dbUnavailable || typeof db.listPublishedBreachIncidents !== "function") {
+    sendJson(response, 200, { notices: [] });
+    return;
+  }
+  try {
+    const incidents = await db.listPublishedBreachIncidents();
+    sendJson(response, 200, { notices: incidents.map(toPublicBreachNotice) });
+  } catch (error) {
+    if (isDatabaseOutageError(error)) {
+      sendJson(response, 200, { notices: [] });
+      return;
+    }
+    throw error;
+  }
 }
 
 // --- 문의 챗봇 핸들러 ---

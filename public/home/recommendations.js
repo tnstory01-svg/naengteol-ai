@@ -97,7 +97,7 @@ export function renderRecipes(context, recipes, recommendationId) {
         <div>
           <h3>${escapeHtml(recipe.name)}</h3>
           <div class="recipe-meta">
-            <span class="tag">약 ${recipe.cookTimeMinutes}분</span>
+            <span class="tag">약 ${Number(recipe.cookTimeMinutes) || 0}분</span>
             <span class="tag">${difficultyLabel(recipe.difficulty)}</span>
             <span class="tag money">${formatKrw(recipe.estimatedSavings)} 절약</span>
             ${nutritionLine ? `<span class="tag">${escapeHtml(nutritionLine)}</span>` : ""}
