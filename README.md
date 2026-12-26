@@ -71,10 +71,10 @@ cp .env.example .env
 ### Database mode
 
 `DATABASE_MODE` = `none` | `local` | `supabase`.
-Deployments (Vercel/production) default to `none`: recommendations, the support
-chatbot, the ingredient guide, and the living tools work; login, pantry storage,
-and selection history are hidden and their APIs return `503 DATABASE_DISABLED`.
-Set `DATABASE_MODE=supabase` explicitly to use Supabase again.
+When `DATABASE_MODE` is unset:
+- If `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are configured (and `SUPABASE_DB_ENABLED` is not `false`), both local and deployed runtimes use `supabase` so server login, pantry storage, and selection history are enabled.
+- Otherwise, deployments (Vercel/production) use `none` (browser local-only login/storage; server storage APIs return `503 DATABASE_DISABLED`), and local development uses `local` (`./data/app.db.json`).
+Set `DATABASE_MODE=none` explicitly to disable server DB even when Supabase credentials exist.
 
 ### Support chatbot (Gemini)
 
@@ -102,7 +102,7 @@ and browser sessions use an HttpOnly cookie plus CSRF tokens.
 - Set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_DB_ENABLED=true`
   after running `supabase/schema.sql`.
 - Local development can use the JSON DB at `./data/app.db.json` with Supabase values empty.
-- Deployments default to `DATABASE_MODE=none` (no storage). `DATABASE_MODE=supabase` requires Supabase settings; missing settings return 503 without writing a local DB.
+- Deployments use `supabase` automatically when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set (unless `DATABASE_MODE=none` or `SUPABASE_DB_ENABLED=false`). When no server DB is connected (`DATABASE_MODE=none`), the app runs in browser local-only mode for login/pantry/history while recommendations and the support chatbot run statelessly on the server. `DATABASE_MODE=supabase` without Supabase settings returns 503 without writing a local DB.
 - When `SUPABASE_DB_ENABLED=false`, Supabase can still receive recommendation
   logs through `SUPABASE_RECOMMENDATION_TABLE` and `SUPABASE_SAVINGS_TABLE`.
 - Database setup SQL is in `supabase/schema.sql`.

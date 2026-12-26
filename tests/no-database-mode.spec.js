@@ -2,7 +2,8 @@ import { test as base, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-// 운영 배포와 같은 "DB 없음" 모드(DATABASE_MODE=none) 화면 검사. Gemini 키 없이 키워드 답변으로 확인한다.
+// 서버 DB 미연결 모드(DATABASE_MODE=none) 화면 검사.
+// 서버 DB가 없어도 로그인 화면·재료·기록 UI가 숨겨지지 않고 이 브라우저 로컬 연결로 동작해야 한다.
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 const test = base.extend({
@@ -32,32 +33,56 @@ const test = base.extend({
   }
 });
 
-test("home recommends without login or storage panels and shows no errors", async ({ page }) => {
+test("home keeps login and storage panels in browser-local mode with no errors", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  for (const selector of [".auth-panel", ".pantry-panel", ".history-panel"]) await expect(page.locator(selector)).toBeHidden();
-  // 정상 동작 중에는 서버·DB 상태를 사용자에게 보여 주지 않는다.
+  await expect(page.locator("#accountButton")).toHaveText("로그인");
+  for (const selector of [".auth-panel", ".pantry-panel", ".history-panel", "#authLocalNotice"]) {
+    await expect(page.locator(selector)).toBeVisible();
+  }
   await expect(page.locator("#serviceNotice")).toBeHidden();
 
   await page.locator("#demoButton").click();
   await page.locator("#recommendForm button[type=submit]").click();
   await expect(page.locator("#recipes article")).toHaveCount(3);
   await page.locator("#recipes .choose-recipe").first().click();
-  await expect(page.locator("#recipes .selection-status").first()).toContainText("선택");
+  await expect(page.locator("#recipes .selection-status").first()).toContainText("선택 완료");
   await expect(page.locator("#recipes .choose-recipe").first()).toHaveText("선택 완료");
   await expect(page.locator("#message")).not.toHaveClass(/error/);
   expect(errors).toEqual([]);
 });
 
-test("me page explains that login is off, and the chatbot still answers", async ({ page }) => {
-  await page.goto("/me.html");
-  await expect(page.locator("#storageDisabledNotice")).toBeVisible();
-  await expect(page.locator("#authPanel")).toBeHidden();
+test("me page keeps the login screen visible in local mode, supports local sign-up/login/logout, and chatbot explains local mode", async ({ page }) => {
+  const email = `local-mode-${Date.now()}@example.com`;
+  const password = "LocalBrowser!234";
+
+  await page.goto("/me.html?next=.%2F#login");
+  await expect(page.locator("#localModeNotice")).toBeVisible();
+  await expect(page.locator("#authPanel")).toBeVisible();
+  await expect(page.locator("#loginForm")).toBeVisible();
   await expect(page.locator("#hubStatus")).toHaveText("");
+
+  await page.locator("#showRegister").click();
+  await page.locator("#registerEmail").fill(email);
+  await page.locator("#registerDisplayName").fill("로컬 사용자");
+  await page.locator("#registerPassword").fill(password);
+  await page.locator("#registerForm button[type=submit]").click();
+
+  await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
+  await expect(page.locator("#accountButton")).toHaveText("로컬 사용자");
+  await expect(page.locator("#accountEmail")).toHaveText(email);
+
+  await page.locator("#pantryName").fill("두부");
+  await page.locator("#pantryForm button[type=submit]").click();
+  await expect(page.locator("#pantryList")).toContainText("두부");
+
+  await page.locator("#logoutButton").click();
+  await expect(page.locator("#accountButton")).toHaveText("로그인");
+  await expect(page.locator("#authEntry")).toBeVisible();
 
   await page.goto("/tools.html#chatbot");
   await page.locator("#chatInput").fill("로그인 어떻게 해?");
   await page.locator("#chatForm button[type=submit]").click();
-  await expect(page.locator("#chatMessages .chat-message.bot").last()).toContainText("꺼져 있습니다");
+  await expect(page.locator("#chatMessages .chat-message.bot").last()).toContainText("이 브라우저(로컬)");
 });

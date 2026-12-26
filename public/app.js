@@ -26,6 +26,15 @@ import { createCategoryExplorer, getDefaultExplorerSelection } from "./home/expl
 import { createRecommendationView } from "./home/recommendations.js";
 import { createApiClient, formatApiError } from "./shared/api-client.js";
 import {
+  createLocalPantryItem,
+  deleteLocalPantryItem,
+  getLocalSession,
+  listLocalHistory,
+  listLocalPantry,
+  logoutLocalAccount,
+  updateLocalPantryItem
+} from "./shared/local-account.js";
+import {
   daysUntil,
   dueLabel,
   escapeAttr,
@@ -70,6 +79,7 @@ const homeCost = document.querySelector("#homeCost");
 const savingsBarFill = document.querySelector("#savingsBarFill");
 const priorityIngredients = document.querySelector("#priorityIngredients");
 const authEntry = document.querySelector("#authEntry");
+const authLocalNotice = document.querySelector("#authLocalNotice");
 const accountButton = document.querySelector("#accountButton");
 const sessionPanel = document.querySelector("#sessionPanel");
 const accountEmail = document.querySelector("#accountEmail");
@@ -205,12 +215,17 @@ if (addedFromCatalog) {
   // 도감에서 담아 왔으면 담은 재료 칸을 바로 보여 준다.
   requestAnimationFrame(() => scrollToStep(pickedTray, { force: true, prefersReducedMotion }));
 }
-// 서버 상태(/health)를 먼저 확인한다. DB를 쓰지 않는 배포에서는 게스트 세션·로그인 확인을
-// 건너뛰고 로그인·재료 저장·기록 칸을 숨긴다. 추천은 그대로 쓸 수 있다.
+// 서버 상태(/health)를 먼저 확인한다.
+// 서버 저장이 꺼져 있거나 연결 불가면 로그인·재료·기록을 숨기지 않고 이 브라우저 로컬 연결 모드로 동작한다.
 await hydrateHealth();
 if (state.storageDisabled) {
-  applyStorageDisabledUi();
+  applyLocalOnlyUi();
+  await hydrateSession();
+  fillFromPantryIfEmpty();
 } else {
+  if (authLocalNotice) {
+    authLocalNotice.hidden = true;
+  }
   await hydrateGuestSession();
   await hydrateSession();
   fillFromPantryIfEmpty();
@@ -222,8 +237,14 @@ if (state.storageDisabled) {
 function bindEvents() {
   logoutButton.addEventListener("click", async () => {
     try {
-      await apiFetch("/api/auth/logout", { method: "POST" });
-      clearAuthState();
+      if (state.storageDisabled) {
+        logoutLocalAccount();
+        clearAuthState();
+        state.pantry = listLocalPantry(null).items || [];
+      } else {
+        await apiFetch("/api/auth/logout", { method: "POST" });
+        clearAuthState();
+      }
       renderAll();
       setAuthMessage("로그아웃되었습니다.", false);
     } catch (error) {
@@ -605,6 +626,7 @@ async function hydrateHealth() {
   try {
     const data = await apiFetch("/health");
     if (!data.ok) {
+      state.storageDisabled = true;
       showServiceNotice("서버 점검 중이라 재료 저장과 기록이 잠시 안 될 수 있어요.");
       return;
     }
@@ -615,6 +637,7 @@ async function hydrateHealth() {
       element.hidden = !state.aiReady;
     });
   } catch (error) {
+    state.storageDisabled = true;
     // 503 등 HTTP 응답 오류는 저장 기능 문제로, 네트워크 연결 실패는 서버 연결 문제로 구분해 알린다.
     showServiceNotice(typeof error?.status === "number"
       ? "서버 점검 중이라 재료 저장과 기록이 잠시 안 될 수 있어요."
@@ -623,11 +646,12 @@ async function hydrateHealth() {
 }
 
 /**
- * DB를 쓰지 않는 모드에서 '내 냉장고 관리' 구분선과 저장·계정·관리자 패널을 모두 숨긴다.
+ * 서버 저장 미연결 상태에서는 관리자 패널만 숨기고 계정·재료·기록 패널은 로컬 연결 모드로 유지한다.
  */
-function applyStorageDisabledUi() {
-  for (const selector of ["[data-storage-only]", ".step-divider-quiet", ".auth-panel", ".pantry-panel", ".history-panel", "#adminPanel"]) {
-    document.querySelectorAll(selector).forEach((element) => element.classList.add("hidden"));
+function applyLocalOnlyUi() {
+  adminPanelEl?.classList.add("hidden");
+  if (authLocalNotice) {
+    authLocalNotice.hidden = false;
   }
 }
 
@@ -635,6 +659,22 @@ function applyStorageDisabledUi() {
  * 현재 로그인 세션을 확인하고 보호된 데이터 또는 게스트 재료 목록을 불러온다.
  */
 async function hydrateSession() {
+  if (state.storageDisabled) {
+    const data = getLocalSession();
+    if (data.authenticated) {
+      applyAuthState(data);
+      const pantry = listLocalPantry(state.user.id);
+      const history = listLocalHistory(state.user.id, 8);
+      state.pantry = pantry.items || [];
+      state.history = history.logs || [];
+      state.totalSavings = history.totalSavings || 0;
+    } else {
+      clearAuthState();
+      state.pantry = listLocalPantry(null).items || [];
+    }
+    renderAll();
+    return;
+  }
   try {
     const data = await apiFetch("/api/auth/session");
     if (data.authenticated) {
@@ -677,10 +717,25 @@ async function createPantryItem() {
   const payload = formPayload(pantryForm);
   setFormLoading(pantryForm, true);
   try {
-    const data = await apiFetch("/api/pantry", {
-      method: "POST",
-      body: JSON.stringify(payload)
-    });
+    let data;
+    if (state.storageDisabled) {
+      data = createLocalPantryItem(state.user?.id || null, payload);
+      if (!payload.expiresAt && data?.item?.name) {
+        try {
+          const nutrition = await apiFetch(`/api/public-data/nutrition?ingredient=${encodeURIComponent(data.item.name)}`);
+          if (nutrition?.hint?.suggestedExpiresAt) {
+            data.shelfLifeHint = nutrition.hint;
+          }
+        } catch {
+          // 소비기한 힌트 조회 실패 시 저장 성공 흐름은 유지한다.
+        }
+      }
+    } else {
+      data = await apiFetch("/api/pantry", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    }
     pantryForm.reset();
     await refreshPantry();
     // 로그인 권유는 이 브라우저에서 처음 한 번만 붙인다.
@@ -716,10 +771,14 @@ function offerSuggestedExpiry(item, hint, loginHint = "") {
   const text = `${item.name}을(를) 저장했습니다. 보통 ${method ? `${method} ` : ""}${hint.recommendedShelfLifeDays}일쯤 두고 먹어요.${tip} 소비 기한을 ${formatDate(hint.suggestedExpiresAt)}로 넣을까요?${loginHint}`;
   showActionMessage(pantryStatus, text, async () => {
     try {
-      await apiFetch(`/api/pantry/${encodeURIComponent(item.id)}`, {
-        method: "PATCH",
-        body: JSON.stringify({ expiresAt: hint.suggestedExpiresAt })
-      });
+      if (state.storageDisabled) {
+        updateLocalPantryItem(state.user?.id || null, item.id, { expiresAt: hint.suggestedExpiresAt });
+      } else {
+        await apiFetch(`/api/pantry/${encodeURIComponent(item.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ expiresAt: hint.suggestedExpiresAt })
+        });
+      }
       await refreshPantry();
       setPantryStatus(`${item.name}의 소비 기한을 ${formatDate(hint.suggestedExpiresAt)}로 넣었습니다.`, false);
     } catch (error) {
@@ -734,7 +793,11 @@ function offerSuggestedExpiry(item, hint, loginHint = "") {
 async function deletePantryItem(itemId) {
   const removed = state.pantry.find((item) => String(item.id) === String(itemId));
   try {
-    await apiFetch(`/api/pantry/${encodeURIComponent(itemId)}`, { method: "DELETE" });
+    if (state.storageDisabled) {
+      deleteLocalPantryItem(state.user?.id || null, itemId);
+    } else {
+      await apiFetch(`/api/pantry/${encodeURIComponent(itemId)}`, { method: "DELETE" });
+    }
     await refreshPantry();
     if (!removed) {
       setPantryStatus("재료를 삭제했습니다.", false);
@@ -742,10 +805,15 @@ async function deletePantryItem(itemId) {
     }
     showUndoMessage(pantryStatus, `${removed.name}을(를) 삭제했습니다.`, async () => {
       try {
-        await apiFetch("/api/pantry", {
-          method: "POST",
-          body: JSON.stringify({ name: removed.name, quantity: removed.quantity || "", expiresAt: removed.expiresAt || "" })
-        });
+        const restorePayload = { name: removed.name, quantity: removed.quantity || "", expiresAt: removed.expiresAt || "" };
+        if (state.storageDisabled) {
+          createLocalPantryItem(state.user?.id || null, restorePayload);
+        } else {
+          await apiFetch("/api/pantry", {
+            method: "POST",
+            body: JSON.stringify(restorePayload)
+          });
+        }
         await refreshPantry();
         setPantryStatus(`${removed.name}을(를) 되살렸습니다.`, false);
       } catch (error) {
@@ -761,6 +829,12 @@ async function deletePantryItem(itemId) {
  * 저장된 재료 목록을 다시 조회해 화면을 갱신한다.
  */
 async function refreshPantry() {
+  if (state.storageDisabled) {
+    const data = listLocalPantry(state.user?.id || null);
+    state.pantry = data.items || [];
+    renderPantry();
+    return;
+  }
   const data = await apiFetch("/api/pantry");
   state.pantry = data.items || [];
   renderPantry();
@@ -770,6 +844,13 @@ async function refreshPantry() {
  * 로그인 사용자의 선택 기록과 누적 절약 금액을 다시 조회해 화면을 갱신한다.
  */
 async function refreshHistory() {
+  if (state.storageDisabled) {
+    const data = listLocalHistory(state.user?.id || null, 8);
+    state.history = data.logs || [];
+    state.totalSavings = data.totalSavings || 0;
+    renderHistory();
+    return;
+  }
   const data = await apiFetch("/api/recommendations?limit=8");
   state.history = data.logs || [];
   state.totalSavings = data.totalSavings || 0;

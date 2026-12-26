@@ -53,9 +53,13 @@ async function withDeployment(env, run) {
   }
 }
 
-// 배포 기본값은 DB를 쓰지 않는 모드(DATABASE_MODE=none): 추천·챗봇은 동작하고 저장 API만 503(DATABASE_DISABLED).
-// Vercel에 예전 Supabase 값이 남아 있어도 DATABASE_MODE=supabase를 명시하지 않으면 연결하지 않는다.
-for (const env of [{}, { NODE_ENV: "development", VERCEL: "1" }, { SUPABASE_DB_ENABLED: "true", SUPABASE_URL: "http://127.0.0.1:1", SUPABASE_SERVICE_ROLE_KEY: "stale-key" }]) {
+// 서버 DB 미설정 또는 DATABASE_MODE=none: 추천·챗봇은 동작하고 서버 저장 API만 503(DATABASE_DISABLED).
+// 명시적으로 DATABASE_MODE=none을 지정하면 Supabase 변수가 남아 있어도 연결하지 않는다.
+for (const env of [
+  {},
+  { NODE_ENV: "development", VERCEL: "1" },
+  { DATABASE_MODE: "none", SUPABASE_DB_ENABLED: "true", SUPABASE_URL: "http://127.0.0.1:1", SUPABASE_SERVICE_ROLE_KEY: "stale-key" }
+]) {
   test(`deployed runtime without a database serves recommendations and chat: ${JSON.stringify(env)}`, async () => {
     await withDeployment(env, async ({ origin, directory }) => {
       const health = await fetch(`${origin}/health`);
@@ -83,7 +87,7 @@ for (const env of [{}, { NODE_ENV: "development", VERCEL: "1" }, { SUPABASE_DB_E
       });
       const chatBody = await chat.json();
       assert.equal(chat.status, 200);
-      assert.match(chatBody.answer, /로그인·회원가입이 꺼져/);
+      assert.match(chatBody.answer, /이 브라우저\(로컬\)에서만 로그인/);
 
       for (const [method, route] of [["GET", "/api/pantry"], ["POST", "/api/pantry"], ["POST", "/api/auth/login"], ["POST", "/api/menu-selections"]]) {
         const response = await fetch(`${origin}${route}`, { method, headers: { "content-type": "application/json" }, body: method === "POST" ? "{}" : undefined });
@@ -97,6 +101,39 @@ for (const env of [{}, { NODE_ENV: "development", VERCEL: "1" }, { SUPABASE_DB_E
     });
   });
 }
+
+test("deployed runtime enables Supabase login and storage automatically when credentials are configured", async () => {
+  const database = http.createServer((request, response) => {
+    assert.equal(request.url, "/rest/v1/rpc/check_database_health");
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ ok: true, schema_version: "202612010001" }));
+  });
+  database.listen(0, "127.0.0.1");
+  await once(database, "listening");
+  try {
+    await withDeployment(
+      {
+        DATABASE_MODE: "",
+        SUPABASE_DB_ENABLED: "",
+        SUPABASE_URL: `http://127.0.0.1:${database.address().port}`,
+        SUPABASE_SERVICE_ROLE_KEY: "test-service-role-key"
+      },
+      async ({ origin, directory }) => {
+        const health = await fetch(`${origin}/health`);
+        const body = await health.json();
+        assert.equal(health.status, 200);
+        assert.equal(body.databaseProvider, "supabase");
+        assert.equal(body.supabaseDatabaseConfigured, true);
+        assert.equal(body.storageMode, "server");
+        assert.equal(body.authConfigured, true);
+        assert.deepEqual(await readdir(directory), []);
+      }
+    );
+  } finally {
+    database.closeAllConnections();
+    await new Promise((resolve) => database.close(resolve));
+  }
+});
 
 for (const env of [{ DATABASE_MODE: "local" }, { NODE_ENV: "development", VERCEL: "1", DATABASE_MODE: "local" }, { VERCEL: "", DATABASE_MODE: "supabase" }]) {
   test(`deployed runtime rejects local DB without crashing: ${JSON.stringify(env)}`, async () => {

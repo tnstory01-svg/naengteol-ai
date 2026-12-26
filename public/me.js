@@ -5,6 +5,15 @@
 
 import { createApiClient, formatApiError } from "./shared/api-client.js";
 import {
+  getLocalSession,
+  listLocalHistory,
+  listLocalPantry,
+  loginLocalAccount,
+  logoutLocalAccount,
+  mergeLocalGuestToUser,
+  registerLocalAccount
+} from "./shared/local-account.js";
+import {
   formatKrw,
   formPayload,
   freshKey,
@@ -18,6 +27,7 @@ const state = {
   user: null,
   csrfToken: null,
   guestCsrfToken: null,
+  localMode: false,
   lastMerge: null,
   mergeKey: null,
   // 세션 전환(로그인/로그아웃/계정 변경) 시 증가시켜, 이전 세션에서 보낸 지연 응답이 화면을 덮어쓰지 못하게 막는다.
@@ -85,15 +95,20 @@ function bind() {
 
 /**
  * 초기 진입 시 해시(#login/#register), 서버 storageMode, 기존 로그인 세션을 확인한다.
+ * 서버 저장이 꺼져 있거나 연결할 수 없으면 로그인 화면을 숨기지 않고 이 브라우저 로컬 연결 모드로 동작한다.
  */
 async function hydrate() {
   const hash = window.location.hash.replace(/^#/, "");
   if (!state.authenticated) {
     showForm(hash === "register" ? "register" : "login");
   }
-  // DB를 쓰지 않는 배포면 로그인·저장 칸 대신 안내만 보여준다(요청해도 503이 나므로).
-  if (await isStorageDisabled()) {
-    showStorageDisabledNotice();
+  if (await detectLocalMode()) {
+    state.localMode = true;
+    showLocalModeNotice();
+    applySession(getLocalSession());
+    if (state.authenticated) {
+      await loadAccountData();
+    }
     return;
   }
   try {
@@ -110,40 +125,32 @@ async function hydrate() {
 }
 
 /**
- * /health 응답으로 서버가 저장 비활성 모드(storageMode === "none")인지 확인한다.
+ * /health 응답으로 서버 저장 기능이 꺼져 있거나 연결 불가인지 확인한다.
  */
-async function isStorageDisabled() {
+async function detectLocalMode() {
   try {
     const data = await apiFetch("/health");
-    return data.storageMode === "none";
+    return data.storageMode === "none" || data.ok === false;
   } catch {
-    return false;
+    return true;
   }
 }
 
 /**
- * DB 비활성 모드에서 계정·저장 UI를 숨기고 대체 안내 카드를 삽입한다.
+ * 서버 저장 미연결 상태에서 로그인·회원가입 화면은 그대로 유지하고 로컬 연결 안내 배너를 표시한다.
  */
-function showStorageDisabledNotice() {
-  $("#authPanel").classList.add("hidden");
-  document.querySelector('.hub-grid[aria-label="계정 데이터"]')?.classList.add("hidden");
+function showLocalModeNotice() {
+  if ($("#localModeNotice")) {
+    return;
+  }
   const notice = document.createElement("section");
   notice.className = "panel";
-  notice.id = "storageDisabledNotice";
+  notice.id = "localModeNotice";
   const title = document.createElement("h2");
-  title.textContent = "로그인 없이 쓰는 버전입니다";
+  title.textContent = "이 브라우저에서 로그인(로컬 연결)";
   const body = document.createElement("p");
-  body.textContent = "지금 운영 중인 버전은 서버에 계정과 기록을 저장하지 않습니다. 냉장고 털기 추천, 재료 도감, 생활도구는 로그인 없이 모두 쓸 수 있고, 장바구니와 메모는 이 브라우저에 저장됩니다.";
-  const links = document.createElement("div");
-  links.className = "button-row";
-  for (const [href, label, primary] of [["./", "냉장고 털기", true], ["./tools.html", "생활도구", false]]) {
-    const link = document.createElement("a");
-    link.href = href;
-    link.className = `${primary ? "primary" : "secondary"}-button link-button`;
-    link.textContent = label;
-    links.append(link);
-  }
-  notice.append(title, body, links);
+  body.textContent = "지금은 서버 저장 기능이 꺼져 있어 계정, 저장 재료, 메뉴 선택 기록이 이 브라우저에만 저장됩니다. 서버 저장이 연결되면 자동으로 서버 계정으로 동작합니다.";
+  notice.append(title, body);
   $("#authPanel").before(notice);
 }
 
@@ -188,17 +195,19 @@ async function submitRegister(event) {
     registerForm.reportValidity();
     return;
   }
-  if (!state.guestCsrfToken) {
-    try {
-      await ensureGuestSession();
-    } catch (error) {
-      setStatus(formatApiError(error), true);
-      return;
-    }
-  }
   const payload = formPayload(registerForm);
-  payload.guestMergeIdempotencyKey = freshKey();
-  await submitForm(registerForm, "/api/auth/register", "회원가입되었습니다.", true, payload);
+  if (!state.localMode) {
+    if (!state.guestCsrfToken) {
+      try {
+        await ensureGuestSession();
+      } catch (error) {
+        setStatus(formatApiError(error), true);
+        return;
+      }
+    }
+    payload.guestMergeIdempotencyKey = freshKey();
+  }
+  await submitForm(registerForm, "/api/auth/register", "회원가입되었습니다.", !state.localMode, payload);
 }
 
 /**
@@ -209,11 +218,13 @@ async function submitForm(form, endpoint, success, guestMutation, payload = form
   setFormLoading(form, true);
   setStatus("");
   try {
-    const data = await apiFetch(endpoint, {
-      method: "POST",
-      body: JSON.stringify(payload),
-      csrfToken: guestMutation ? state.guestCsrfToken : null
-    });
+    const data = state.localMode
+      ? (form === registerForm ? await registerLocalAccount(payload) : await loginLocalAccount(payload))
+      : await apiFetch(endpoint, {
+          method: "POST",
+          body: JSON.stringify(payload),
+          csrfToken: guestMutation ? state.guestCsrfToken : null
+        });
     applySession(data);
     form.reset();
     setStatus(success);
@@ -248,7 +259,11 @@ async function submitForm(form, endpoint, success, guestMutation, payload = form
  */
 async function logout() {
   try {
-    await apiFetch("/api/auth/logout", { method: "POST" });
+    if (state.localMode) {
+      logoutLocalAccount();
+    } else {
+      await apiFetch("/api/auth/logout", { method: "POST" });
+    }
     state.sessionVersion += 1;
     state.authenticated = false;
     state.user = null;
@@ -284,11 +299,16 @@ async function retryMerge() {
   });
   setStatus("");
   try {
-    state.mergeKey ||= freshKey();
-    const data = await apiFetch("/api/guest/merge", {
-      method: "POST",
-      body: JSON.stringify({ idempotencyKey: state.mergeKey })
-    });
+    let data;
+    if (state.localMode) {
+      data = mergeLocalGuestToUser(state.user?.id);
+    } else {
+      state.mergeKey ||= freshKey();
+      data = await apiFetch("/api/guest/merge", {
+        method: "POST",
+        body: JSON.stringify({ idempotencyKey: state.mergeKey })
+      });
+    }
     // 요청 완료 전 로그아웃이나 계정 전환이 발생했다면 늦게 도착한 병합 결과를 버린다.
     if (sessionVersion !== state.sessionVersion) {
       return;
@@ -315,6 +335,11 @@ async function retryMerge() {
  */
 async function loadAccountData() {
   if (!state.authenticated) {
+    return;
+  }
+  if (state.localMode) {
+    renderPantry({ status: "fulfilled", value: listLocalPantry(state.user?.id) });
+    renderHistory({ status: "fulfilled", value: listLocalHistory(state.user?.id) });
     return;
   }
   const sessionVersion = state.sessionVersion;

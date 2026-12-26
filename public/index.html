@@ -47,7 +47,7 @@
           <span>냉장고 털기</span>
         </a>
         <!-- 로그인 상태를 보여 주는 버튼. 아래 "계정" 칸과 같은 로그인 화면으로 이어지고 같은 상태를 보인다(renderAuth). -->
-        <a id="accountButton" class="app-bar-action" href="./me.html">내 정보</a>
+        <a id="accountButton" class="app-bar-action" href="./me.html?next=.%2F#login">로그인</a>
       </div>
 
       <div class="hero reveal">
@@ -309,6 +309,8 @@
           <h2 id="accountTitle">계정</h2>
         </div>
 
+        <p id="authLocalNotice" class="muted-copy" hidden>지금은 서버 저장이 꺼져 있어 계정과 기록이 이 브라우저에만 저장됩니다.</p>
+
         <div id="authEntry" class="account-link-panel">
           <p class="muted-copy">재료 DB와 털기 기록 저장은 계정 로그인 후 사용할 수 있습니다.</p>
           <div class="button-row">
@@ -362,7 +364,7 @@
     </main>
 
     <script src="runtime-config.js"></script>
-    <script src="app.js?v=login-1" type="module"></script>
+    <script src="app.js?v=login-2" type="module"></script>
     <script type="module" src="./support-widget.js"></script>
   </body>
 </html>

@@ -13,6 +13,7 @@
 
 import { FOOD_CATALOG_SOURCES, OPTIONAL_INGREDIENT_NOTE } from "../food-catalog.js";
 import { formatApiError } from "../shared/api-client.js";
+import { recordLocalMenuSelection } from "../shared/local-account.js";
 import { addToShoppingList } from "../shared/shopping-list.js";
 import {
   difficultyLabel,
@@ -204,13 +205,21 @@ export async function selectRecipe(context, recommendationId, recipe, article) {
     details.open = true;
   }
 
-  // DB를 쓰지 않는 모드: 서버에 저장할 곳이 없으므로 화면에만 선택 완료를 표시한다.
+  // 서버 저장 미연결 모드: 이 브라우저(로컬)에 선택 기록을 저장한다.
   if (state.storageDisabled) {
+    try {
+      recordLocalMenuSelection(state.user?.id || null, { recommendationId, recipe });
+    } catch {
+      // 로컬 저장소가 차단된 환경에서도 화면 선택 완료 표시는 유지한다.
+    }
     button.disabled = true;
     button.textContent = "선택 완료";
     status.classList.remove("error");
-    status.textContent = `${recipe.name} 선택 · 예상 절약 ${formatKrw(recipe.estimatedSavings)}`;
+    status.textContent = `${recipe.name} 선택 완료 · 예상 절약 ${formatKrw(recipe.estimatedSavings)}`;
     context.onRecipeSelected?.(recipe.id);
+    if (state.authenticated) {
+      await refreshHistory?.();
+    }
     return;
   }
 

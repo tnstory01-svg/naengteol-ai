@@ -17,7 +17,7 @@ SUPABASE_SERVICE_ROLE_KEY=<server-secret>
 SUPABASE_SCHEMA=public
 ```
 
-`DATABASE_MODE`가 DB 선택의 단일 기본 스위치다. 운영(Vercel) 환경은 `DATABASE_MODE=supabase`를 명시하지 않으면 기본값 `none`으로 동작한다. Supabase 없이 무상태(stateless)로 운영할 때는 `DATABASE_MODE=none`으로 설정한다(`SUPABASE_DB_ENABLED`는 `DATABASE_MODE`가 비어 있는 로컬 개발 전용 보조 토글이다). 외부 스케줄러나 Vercel Cron으로 만료 세션 정리를 호출할 때는 선택적으로 `CRON_SECRET`을 함께 설정한다.
+`DATABASE_MODE`가 DB 선택의 단일 기본 스위치다. `DATABASE_MODE`를 비워 두면 `SUPABASE_URL`·`SUPABASE_SERVICE_ROLE_KEY`가 설정되어 있고 `SUPABASE_DB_ENABLED`가 `false`가 아닐 때 자동으로 `supabase` 모드로 연결되어 서버 로그인·저장 기능이 켜진다. Supabase 변수가 없거나 `DATABASE_MODE=none`으로 설정하면 서버 DB 없이 동작하며, 브라우저에서는 로컬 연결(`localStorage`)로 로그인·재료·기록을 저장한다. 외부 스케줄러나 Vercel Cron으로 만료 세션 정리를 호출할 때는 선택적으로 `CRON_SECRET`을 함께 설정한다.
 
 같은 주소에서 프론트와 API를 제공할 때 `FRONTEND_ORIGIN`은 비워도 된다. 별도 프론트가 필요할 때만 정확한 HTTPS origin을 설정한다. 관리자 초기 계정이 필요하면 `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_DISPLAY_NAME`을 서버 환경에만 설정한다.
 
