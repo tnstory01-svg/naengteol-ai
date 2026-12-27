@@ -24,7 +24,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",
     "@playwright/test": "^1.61.1",
-    "@vercel/connect": "^2.0.2",
+    "@vercel/connect": "^3.0.8",
     "selfsigned": "^5.5.0",
     "supabase": "^2.117.0"
   }
