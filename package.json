@@ -26,6 +26,6 @@
     "@playwright/test": "^1.61.1",
     "@vercel/connect": "^2.0.2",
     "selfsigned": "^5.5.0",
-    "supabase": "^2.117.0"
+    "supabase": "^3.8.0"
   }
 }
