@@ -22,8 +22,8 @@
     "node": ">=18"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.8",
-    "@playwright/test": "^1.61.1",
+    "@electric-sql/pglite": "^0.6.4",
+    "@playwright/test": "^1.66.1",
     "@vercel/connect": "^2.0.2",
     "selfsigned": "^5.5.0",
     "supabase": "^2.117.0"
