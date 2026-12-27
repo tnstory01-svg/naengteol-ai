@@ -197,6 +197,17 @@ export async function selectRecipe(context, recommendationId, recipe, article) {
     return;
   }
 
+  if (!state.authenticated && typeof context.promptLoginIfNeeded === "function") {
+    const gate = await context.promptLoginIfNeeded({
+      title: "로그인하고 이 메뉴를 기록할까요?",
+      subtitle: `로그인하면 ‘${recipe.name}’ 선택 기록과 예상 절약 ${formatKrw(recipe.estimatedSavings)}이 내 기록에 쌓여요.`,
+      guestActionLabel: "게스트로 임시 저장하고 계속하기"
+    });
+    if (!gate.proceed) {
+      return;
+    }
+  }
+
   const button = article.querySelector(".choose-recipe");
   const status = article.querySelector(".selection-status");
   // 고른 요리는 바로 만들 수 있게 재료와 조리법을 펼쳐 둔다.

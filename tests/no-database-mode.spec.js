@@ -47,6 +47,10 @@ test("home keeps login and storage panels in browser-local mode with no errors",
   await page.locator("#recommendForm button[type=submit]").click();
   await expect(page.locator("#recipes article")).toHaveCount(3);
   await page.locator("#recipes .choose-recipe").first().click();
+  await expect(page.locator("#authModal")).toBeVisible();
+  await expect(page.locator("#authModalLocalNotice")).toBeVisible();
+  await page.locator("#authModalGuestContinue").click();
+  await expect(page.locator("#authModal")).toBeHidden();
   await expect(page.locator("#recipes .selection-status").first()).toContainText("선택 완료");
   await expect(page.locator("#recipes .choose-recipe").first()).toHaveText("선택 완료");
   await expect(page.locator("#message")).not.toHaveClass(/error/);

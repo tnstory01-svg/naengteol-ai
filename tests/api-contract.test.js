@@ -458,6 +458,83 @@ describe("guest recommendation, selection, and merge contracts", () => {
     assert.equal(limited.response.status, 429);
   });
 
+  test("authenticated user can select a recipe from a guest recommendation generated before login", async () => {
+    const ip = "203.0.113.88";
+    const email = "adopt-guest-rec@example.com";
+    const password = "StrongPass!234";
+
+    const reg = await request("/api/auth/register", {
+      method: "POST",
+      headers: { "x-forwarded-for": ip },
+      body: JSON.stringify({ email, displayName: "이어선택", password, ageConfirmed: true, privacyConsent: true })
+    });
+    assert.equal(reg.response.status, 201);
+
+    const guestBoot = await request("/api/guest/session", { method: "POST", headers: { "x-forwarded-for": ip }, body: "{}" });
+    assert.equal(guestBoot.response.status, 200);
+    const guestCookie = (guestBoot.response.headers.get("set-cookie") || "").split(";")[0];
+
+    const rec = await request("/api/recommend", {
+      method: "POST",
+      headers: { cookie: guestCookie, "x-csrf-token": guestBoot.body.csrfToken, "x-forwarded-for": ip },
+      body: JSON.stringify({ ingredients: ["계란", "김치", "밥"], preferences: { goal: "save_money" } })
+    });
+    assert.equal(rec.response.status, 200);
+    assert.ok(rec.body.recommendationId);
+    assert.ok(rec.body.recipes.length >= 2);
+
+    const login = await request("/api/auth/login", {
+      method: "POST",
+      headers: { cookie: guestCookie, "x-forwarded-for": ip },
+      body: JSON.stringify({ email, password })
+    });
+    assert.equal(login.response.status, 200);
+    const sessionCookie = (login.response.headers.get("set-cookie") || "").split(";")[0];
+    const combinedCookie = `${sessionCookie}; ${guestCookie}`;
+
+    const selected = await request("/api/menu-selections", {
+      method: "POST",
+      headers: { cookie: combinedCookie, "x-csrf-token": login.body.csrfToken, "x-forwarded-for": ip },
+      body: JSON.stringify({
+        recommendationId: rec.body.recommendationId,
+        recipeId: rec.body.recipes[0].id,
+        idempotencyKey: "adopt-selection-1"
+      })
+    });
+    assert.equal(selected.response.status, 201);
+    assert.equal(selected.body.recipeSnapshot.name, rec.body.recipes[0].name);
+
+    const replayed = await request("/api/menu-selections", {
+      method: "POST",
+      headers: { cookie: combinedCookie, "x-csrf-token": login.body.csrfToken, "x-forwarded-for": ip },
+      body: JSON.stringify({
+        recommendationId: rec.body.recommendationId,
+        recipeId: rec.body.recipes[0].id,
+        idempotencyKey: "adopt-selection-1"
+      })
+    });
+    assert.equal(replayed.response.status, 200);
+    assert.equal(replayed.body.selection.outcome, "replayed");
+
+    const duplicate = await request("/api/menu-selections", {
+      method: "POST",
+      headers: { cookie: combinedCookie, "x-csrf-token": login.body.csrfToken, "x-forwarded-for": ip },
+      body: JSON.stringify({
+        recommendationId: rec.body.recommendationId,
+        recipeId: rec.body.recipes[1].id,
+        idempotencyKey: "adopt-selection-2"
+      })
+    });
+    assert.equal(duplicate.response.status, 409);
+
+    const history = await request("/api/recommendations?limit=5", {
+      headers: { cookie: sessionCookie, "x-forwarded-for": ip }
+    });
+    assert.equal(history.response.status, 200);
+    assert.equal(history.body.logs.length, 1);
+    assert.equal(history.body.logs[0].recipeSnapshot.name, rec.body.recipes[0].name);
+  });
+
   test("static assets preserve content types and cache policy", async () => {
     const manifest = await fetch(`${origin}/manifest.webmanifest`);
     assert.equal(manifest.status, 200);

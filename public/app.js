@@ -25,6 +25,7 @@ import { createAdminPanel } from "./home/admin-panel.js";
 import { createCategoryExplorer, getDefaultExplorerSelection } from "./home/explorer.js";
 import { createRecommendationView } from "./home/recommendations.js";
 import { createApiClient, formatApiError } from "./shared/api-client.js";
+import { createAuthModal, isPlainClick } from "./shared/auth-modal.js";
 import {
   createLocalPantryItem,
   deleteLocalPantryItem,
@@ -81,7 +82,9 @@ const savingsBarFill = document.querySelector("#savingsBarFill");
 const priorityIngredients = document.querySelector("#priorityIngredients");
 const authEntry = document.querySelector("#authEntry");
 const authLocalNotice = document.querySelector("#authLocalNotice");
+const guestModeBadge = document.querySelector("#guestModeBadge");
 const accountButton = document.querySelector("#accountButton");
+const pantryGuestNote = document.querySelector("#pantryGuestNote");
 const sessionPanel = document.querySelector("#sessionPanel");
 const accountEmail = document.querySelector("#accountEmail");
 const accountName = document.querySelector("#accountName");
@@ -176,7 +179,21 @@ const recommendations = createRecommendationView({
   apiFetch,
   showMessage,
   refreshHistory,
+  promptLoginIfNeeded,
   onRecipeSelected: rememberSelectedRecipe
+});
+
+const authModal = createAuthModal({
+  apiFetch,
+  isLocalMode: () => state.storageDisabled,
+  getGuestCsrfToken: () => state.guestCsrfToken,
+  ensureGuestSession: async () => {
+    if (!state.storageDisabled && !state.guestCsrfToken) {
+      await hydrateGuestSession();
+    }
+    return state.guestCsrfToken;
+  },
+  onAuthenticated: handleModalAuthenticated
 });
 
 const explorer = createCategoryExplorer({
@@ -244,6 +261,47 @@ if (state.storageDisabled) {
  * 홈 화면의 계정·재료 DB·추천 폼 이벤트와 하위 모듈 이벤트를 연결한다.
  */
 function bindEvents() {
+  accountButton.addEventListener("click", (event) => {
+    if (state.authenticated || !isPlainClick(event)) {
+      return;
+    }
+    event.preventDefault();
+    authModal.open({
+      mode: "login",
+      eyebrow: "게스트 모드",
+      title: "로그인",
+      subtitle: "계정으로 냉장고 재료와 털기 기록을 이어서 관리하세요."
+    });
+  });
+
+  authEntry.addEventListener("click", (event) => {
+    const link = event.target.closest("[data-auth-link]");
+    if (!link || !isPlainClick(event)) {
+      return;
+    }
+    event.preventDefault();
+    const kind = link.dataset.authLink === "register" ? "register" : "login";
+    authModal.open({
+      mode: kind,
+      eyebrow: "게스트 모드",
+      title: kind === "register" ? "회원가입" : "로그인",
+      subtitle: "계정으로 냉장고 재료와 털기 기록을 이어서 관리하세요."
+    });
+  });
+
+  historyList.addEventListener("click", (event) => {
+    const trigger = event.target.closest("[data-open-auth-modal]");
+    if (!trigger) {
+      return;
+    }
+    authModal.open({
+      mode: "login",
+      eyebrow: "게스트 모드",
+      title: "로그인하고 털기 기록을 확인하세요",
+      subtitle: "선택한 메뉴 기록과 누적 예상 절약 금액을 한눈에 볼 수 있어요."
+    });
+  });
+
   logoutButton.addEventListener("click", async () => {
     try {
       if (state.storageDisabled) {
@@ -253,7 +311,15 @@ function bindEvents() {
       } else {
         await apiFetch("/api/auth/logout", { method: "POST" });
         clearAuthState();
+        await hydrateGuestSession();
+        try {
+          const pantry = await apiFetch("/api/pantry");
+          state.pantry = pantry.items || [];
+        } catch {
+          state.pantry = [];
+        }
       }
+      authModal.clearGuestContinue();
       renderAll();
       setAuthMessage("로그아웃되었습니다.", false);
     } catch (error) {
@@ -720,10 +786,67 @@ async function hydrateProtectedData() {
 }
 
 /**
+ * 모달에서 로그인·회원가입을 마쳤을 때 현재 화면을 유지한 채 계정 상태를 반영한다.
+ */
+async function handleModalAuthenticated(data) {
+  applyAuthState(data);
+  if (state.storageDisabled) {
+    const pantry = listLocalPantry(state.user.id);
+    const history = listLocalHistory(state.user.id, 8);
+    state.pantry = pantry.items || [];
+    state.history = history.logs || [];
+    state.totalSavings = history.totalSavings || 0;
+  } else {
+    await hydrateProtectedData();
+  }
+  renderAll();
+  fillFromPantryIfEmpty();
+  setAuthMessage(`${state.user?.displayName || "계정"}으로 로그인되었습니다.`, false);
+}
+
+/**
+ * 비로그인 사용자가 저장·선택 동작을 시도할 때 로그인 모달을 띄우고,
+ * 로그인 완료 또는 "게스트로 임시 저장하고 계속하기" 선택 시 원래 동작을 이어서 수행하게 한다.
+ */
+async function promptLoginIfNeeded({ title, subtitle, guestActionLabel }) {
+  if (state.authenticated || authModal.hasGuestContinue()) {
+    return { proceed: true, justAuthenticated: false };
+  }
+  const result = await authModal.open({
+    mode: "login",
+    eyebrow: "게스트 모드",
+    title,
+    subtitle,
+    guestActionLabel
+  });
+  if (result.outcome === "authenticated") {
+    return { proceed: true, justAuthenticated: true };
+  }
+  if (result.outcome === "guest") {
+    return { proceed: true, justAuthenticated: false };
+  }
+  return { proceed: false, justAuthenticated: false };
+}
+
+/**
  * 재료 DB 폼 입력을 서버에 저장하고 목록을 새로고침한다.
  */
 async function createPantryItem() {
   const payload = formPayload(pantryForm);
+  if (!String(payload.name || "").trim()) {
+    pantryForm.reportValidity();
+    return;
+  }
+  const gate = await promptLoginIfNeeded({
+    title: "로그인하고 냉장고 재료를 저장할까요?",
+    subtitle: state.storageDisabled
+      ? `‘${payload.name.trim()}’ 등 저장한 재료를 계정에 보관할 수 있어요. 원하면 게스트로 임시 저장할 수도 있어요.`
+      : `로그인하면 ‘${payload.name.trim()}’ 등 저장한 재료를 다른 기기에서도 그대로 볼 수 있어요.`,
+    guestActionLabel: "게스트로 임시 저장하고 계속하기"
+  });
+  if (!gate.proceed) {
+    return;
+  }
   setFormLoading(pantryForm, true);
   try {
     let data;
@@ -962,6 +1085,12 @@ function authPageHref(kind) {
 function renderAuth() {
   authEntry.classList.toggle("hidden", state.authenticated);
   sessionPanel.classList.toggle("hidden", !state.authenticated);
+  if (guestModeBadge) {
+    guestModeBadge.hidden = state.authenticated;
+  }
+  if (pantryGuestNote) {
+    pantryGuestNote.hidden = state.authenticated;
+  }
   authEntry.querySelectorAll("[data-auth-link]").forEach((link) => {
     link.href = authPageHref(link.dataset.authLink);
   });
@@ -1029,7 +1158,12 @@ function renderHistory() {
   historyList.innerHTML = "";
 
   if (!state.authenticated) {
-    historyList.innerHTML = '<span class="empty-state">로그인 후 냉장고 털기 기록이 저장됩니다.</span>';
+    historyList.innerHTML = `
+      <div class="history-guest-prompt">
+        <span class="empty-state">로그인하면 선택한 메뉴와 누적 절약 금액이 기록됩니다.</span>
+        <button type="button" id="historyLoginButton" class="secondary-button compact-button" data-open-auth-modal="login">로그인하고 기록 보기</button>
+      </div>
+    `;
     return;
   }
 

@@ -8,6 +8,7 @@
  *    - [No Memorizing] 검색어도 주소(?q=)에 남겨, 상세 페이지에서 뒤로 오면 같은 검색 결과가 그대로 보인다.
  */
 import { CUISINES, FOOD_CATALOG, findCuisine, flattenCatalog } from "./food-catalog.js";
+import { initPageGuestBar } from "./shared/auth-modal.js";
 import { difficultyLabel, escapeAttr, escapeHtml, replayAnimation, scrollToStep } from "./shared/ui-utils.js";
 
 const $ = (selector) => document.querySelector(selector);
@@ -40,6 +41,7 @@ elements.search.value = new URLSearchParams(window.location.search).get("q") || 
 
 renderTree("cuisine");
 renderSearch();
+initPageGuestBar();
 
 elements.search.addEventListener("input", () => {
   renderSearch();

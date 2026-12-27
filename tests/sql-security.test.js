@@ -9,6 +9,9 @@ const hardening = await readFile(new URL('../supabase/migrations/202612010001_db
 const publicRecipes = await readFile(new URL('../supabase/migrations/202612020001_public_recipes_catalog.sql', import.meta.url), 'utf8');
 const ingredientPrices = await readFile(new URL('../supabase/migrations/202612020002_ingredient_prices_catalog.sql', import.meta.url), 'utf8');
 const ingredientNutrition = await readFile(new URL('../supabase/migrations/202612020003_ingredient_nutrition_and_quota_guard.sql', import.meta.url), 'utf8');
+const selfDeleteAndBreach = await readFile(new URL('../supabase/migrations/202612260001_self_delete_and_breach_incidents.sql', import.meta.url), 'utf8');
+const oauthAndConsent = await readFile(new URL('../supabase/migrations/202612270001_oauth_identities_and_consent_audit.sql', import.meta.url), 'utf8');
+const passwordResets = await readFile(new URL('../supabase/migrations/202612270002_password_resets.sql', import.meta.url), 'utf8');
 const baseline = schema.split('-- Security and cleanup repair (202609080001).')[0];
 // PGlite has built-in gen_random_uuid; pgcrypto installation is deployment-specific.
 const executable = (sql) => sql.replace('create extension if not exists pgcrypto;', '');
@@ -71,16 +74,25 @@ test('fresh bootstrap contains exact follow-up repair and hardening migrations i
   const publicRecipesMarker = '-- Public recipe catalog (202612020001).';
   const ingredientPricesMarker = '-- Public ingredient prices catalog (202612020002).';
   const ingredientNutritionMarker = '-- Public ingredient nutrition and free-tier quota guard (202612020003).';
+  const selfDeleteMarker = '-- Self-service account deletion RPC & 72-hour personal-data breach incident tracking (202612260001).';
+  const oauthConsentMarker = '-- OAuth social login identities and PIPA consent audit columns (202612270001).';
+  const passwordResetsMarker = '-- Password reset single-use token hashes (202612270002).';
   const repairStart = schema.indexOf(repairMarker);
   const hardeningStart = schema.indexOf(hardeningMarker);
   const publicRecipesStart = schema.indexOf(publicRecipesMarker);
   const ingredientPricesStart = schema.indexOf(ingredientPricesMarker);
   const ingredientNutritionStart = schema.indexOf(ingredientNutritionMarker);
+  const selfDeleteStart = schema.indexOf(selfDeleteMarker);
+  const oauthConsentStart = schema.indexOf(oauthConsentMarker);
+  const passwordResetsStart = schema.indexOf(passwordResetsMarker);
   assert.ok(repairStart > 0);
   assert.ok(hardeningStart > repairStart);
   assert.ok(publicRecipesStart > hardeningStart);
   assert.ok(ingredientPricesStart > publicRecipesStart);
   assert.ok(ingredientNutritionStart > ingredientPricesStart);
+  assert.ok(selfDeleteStart > ingredientNutritionStart);
+  assert.ok(oauthConsentStart > selfDeleteStart);
+  assert.ok(passwordResetsStart > oauthConsentStart);
   assert.equal(schema.slice(repairStart, repairStart + repair.length), repair);
   assert.equal(schema.slice(repairStart + repair.length, hardeningStart).trim(), '');
   assert.equal(schema.slice(hardeningStart, hardeningStart + hardening.length), hardening);
@@ -89,7 +101,16 @@ test('fresh bootstrap contains exact follow-up repair and hardening migrations i
   assert.equal(schema.slice(publicRecipesStart + publicRecipes.length, ingredientPricesStart).trim(), '');
   assert.equal(schema.slice(ingredientPricesStart, ingredientPricesStart + ingredientPrices.length), ingredientPrices);
   assert.equal(schema.slice(ingredientPricesStart + ingredientPrices.length, ingredientNutritionStart).trim(), '');
-  assert.equal(schema.slice(ingredientNutritionStart), ingredientNutrition);
+  assert.equal(schema.slice(ingredientNutritionStart, ingredientNutritionStart + ingredientNutrition.length), ingredientNutrition);
+  assert.equal(schema.slice(ingredientNutritionStart + ingredientNutrition.length, selfDeleteStart).trim(), '');
+  assert.equal(
+    schema.slice(oauthConsentStart, passwordResetsStart).replaceAll('\r\n', '\n').trim(),
+    oauthAndConsent.replaceAll('\r\n', '\n').trim()
+  );
+  assert.equal(
+    schema.slice(passwordResetsStart).replaceAll('\r\n', '\n').trim(),
+    passwordResets.replaceAll('\r\n', '\n').trim()
+  );
 });
 
 test('202612010001 hardening backfills guest_session_id, locks down RPCs, and executes all RPC contracts cleanly', async () => {
@@ -662,6 +683,113 @@ test('202612020003 ingredient_nutrition and cleanup_old_unselected_exposures enf
       remainingLogs.rows.map((row) => row.id),
       [oldSelectedId, recentUnselectedId]
     );
+  } finally {
+    await db.close();
+  }
+});
+
+// 202612270001 간편로그인 연동 테이블 RLS 잠금, password_hash NULL 허용, 동의 증빙 컬럼 및 delete_user_account 연쇄 삭제를 검증한다.
+test('202612270001 user_oauth_identities and consent audit enforce RLS and cascade delete via delete_user_account', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+      grant usage on schema public to anon, authenticated, service_role;
+      alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+      alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;`);
+    await db.exec(executable(baseline));
+    await db.exec(repair);
+    await db.exec(hardening);
+    await db.exec(publicRecipes);
+    await db.exec(ingredientPrices);
+    await db.exec(ingredientNutrition);
+    await db.exec(selfDeleteAndBreach);
+    await db.exec(oauthAndConsent);
+    await db.exec(oauthAndConsent); // 멱등 재실행 검증
+
+    for (const role of ['anon', 'authenticated']) {
+      const tablePrivs = await db.query(
+        `select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+          where n.nspname='public' and c.relkind='r'
+            and (not c.relrowsecurity or has_table_privilege($1,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))`,
+        [role]
+      );
+      assert.deepEqual(tablePrivs.rows, []);
+
+      await db.exec(`set role ${role}`);
+      await assert.rejects(db.query('select * from public.user_oauth_identities'), (error) => error.code === '42501');
+      await assert.rejects(db.query("select public.delete_user_account('00000000-0000-4000-8000-000000000901')"), (error) => error.code === '42501');
+      await db.exec('reset role');
+    }
+
+    await db.exec('set role service_role');
+    const socialUserId = '00000000-0000-4000-8000-000000000901';
+    await db.query(
+      `insert into public.app_users(id, email, display_name, password_hash, privacy_consent_at, privacy_consent_version, age_confirmed_at, signup_provider)
+       values ($1, 'oauth-sql@example.invalid', 'OAuth User', null, now(), '2026-12-27', now(), 'google')`,
+      [socialUserId]
+    );
+    await db.query(
+      `insert into public.user_oauth_identities(user_id, provider, provider_user_id, provider_email, provider_display_name)
+       values ($1, 'google', 'g-sub-1', 'oauth-sql@example.invalid', 'OAuth User')`,
+      [socialUserId]
+    );
+    const del = await db.query('select public.delete_user_account($1) as res', [socialUserId]);
+    assert.equal(del.rows[0].res.outcome, 'deleted');
+    assert.equal((await db.query('select * from public.user_oauth_identities where user_id = $1', [socialUserId])).rows.length, 0);
+    assert.equal((await db.query('select * from public.app_users where id = $1', [socialUserId])).rows.length, 0);
+  } finally {
+    await db.close();
+  }
+});
+
+// 202612270002 비밀번호 재설정 토큰 해시 테이블 RLS 잠금 및 delete_user_account 연쇄 삭제를 검증한다.
+test('202612270002 user_password_resets enforces RLS and cascade delete via delete_user_account', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+      grant usage on schema public to anon, authenticated, service_role;
+      alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+      alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;`);
+    await db.exec(executable(baseline));
+    await db.exec(repair);
+    await db.exec(hardening);
+    await db.exec(publicRecipes);
+    await db.exec(ingredientPrices);
+    await db.exec(ingredientNutrition);
+    await db.exec(selfDeleteAndBreach);
+    await db.exec(oauthAndConsent);
+    await db.exec(passwordResets);
+    await db.exec(passwordResets); // 멱등 재실행 검증
+
+    for (const role of ['anon', 'authenticated']) {
+      const tablePrivs = await db.query(
+        `select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+          where n.nspname='public' and c.relkind='r'
+            and (not c.relrowsecurity or has_table_privilege($1,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))`,
+        [role]
+      );
+      assert.deepEqual(tablePrivs.rows, []);
+
+      await db.exec(`set role ${role}`);
+      await assert.rejects(db.query('select * from public.user_password_resets'), (error) => error.code === '42501');
+      await db.exec('reset role');
+    }
+
+    await db.exec('set role service_role');
+    const resetUserId = '00000000-0000-4000-8000-000000000902';
+    await db.query(
+      `insert into public.app_users(id, email, display_name, password_hash)
+       values ($1, 'reset-sql@example.invalid', 'Reset User', 'hash')`,
+      [resetUserId]
+    );
+    await db.query(
+      `insert into public.user_password_resets(user_id, token_hash, expires_at)
+       values ($1, 'sha256-hash-sample', now() + interval '30 minutes')`,
+      [resetUserId]
+    );
+    const del = await db.query('select public.delete_user_account($1) as res', [resetUserId]);
+    assert.equal(del.rows[0].res.outcome, 'deleted');
+    assert.equal((await db.query('select * from public.user_password_resets where user_id = $1', [resetUserId])).rows.length, 0);
   } finally {
     await db.close();
   }

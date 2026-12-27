@@ -5,13 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>재료 상세 | 자취생의 모든것</title>
     <meta name="description" content="재료별 보관·안전 정보와 1인분 요리 안내" />
-    <link rel="stylesheet" href="styles.css?v=privacy-2" />
+    <link rel="stylesheet" href="styles.css?v=oauth-1" />
   </head>
   <body>
     <header class="app-header compact-header">
-      <div>
-        <p class="eyebrow">Ingredient Guide</p>
-        <h1 id="ingredientPageTitle">재료 상세</h1>
+      <div class="page-header-top">
+        <div>
+          <p class="eyebrow">Ingredient Guide</p>
+          <h1 id="ingredientPageTitle">재료 상세</h1>
+        </div>
+        <div class="app-bar-account" data-page-auth-bar>
+          <span id="guestModeBadge" class="guest-mode-badge">게스트</span>
+          <a id="accountButton" class="app-bar-action" href="./me.html#login">로그인</a>
+        </div>
       </div>
       <nav class="app-nav tab-bar" aria-label="주요 탐색">
         <a class="nav-link" data-tab="home" href="./">냉장고 털기</a>
@@ -26,10 +32,10 @@
       </section>
     </main>
     <footer class="site-footer">
-      <p>냉장고 털기(자취생의 모든것) · <a class="text-link" href="./privacy.html">개인정보 처리방침</a></p>
+      <p>냉장고 털기(자취생의 모든것) · <a class="text-link" href="./privacy.html">개인정보 처리방침</a> · <a class="text-link" href="./terms.html">이용약관</a></p>
     </footer>
     <script src="./runtime-config.js"></script>
-    <script src="ingredient.js?v=cuisine-tree-1" type="module"></script>
+    <script src="ingredient.js?v=oauth-1" type="module"></script>
     <script type="module" src="./support-widget.js"></script>
   </body>
 </html>

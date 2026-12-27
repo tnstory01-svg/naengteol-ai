@@ -81,6 +81,9 @@ test("home: saved fridge items fill an empty list, are added without overwriting
   await page.goto("/");
   await page.locator("#pantryName").fill("두부");
   await page.locator("#pantryForm button[type=submit]").click();
+  await expect(page.locator("#authModal")).toBeVisible();
+  await page.locator("#authModalGuestContinue").click();
+  await expect(page.locator("#authModal")).toBeHidden();
   await expect(page.locator("#pantryList")).toContainText("두부");
 
   // 입력란이 비어 있으면 저장해 둔 냉장고 재료로 채운다.

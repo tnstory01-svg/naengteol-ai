@@ -9,7 +9,7 @@
  * - 이 데이터는 현재 브라우저(localStorage)에만 저장되며 다른 기기나 서버와 동기화되지 않는다.
  */
 
-import { freshKey, normalizeText, readLocalJson, writeLocalJson } from "./ui-utils.js";
+import { freshKey, normalizeText, readLocalJson, readSessionJson, writeLocalJson, writeSessionJson } from "./ui-utils.js";
 
 export const LOCAL_AUTH_KEYS = Object.freeze({
   users: "naengteol:local-auth:users",
@@ -21,6 +21,7 @@ export const LOCAL_AUTH_KEYS = Object.freeze({
 const MIN_PASSWORD_LENGTH = 10;
 const MAX_PASSWORD_LENGTH = 128;
 const PBKDF2_ITERATIONS = 100_000;
+export const LOCAL_PRIVACY_POLICY_VERSION = "2026-12-27";
 
 function createLocalError(status, message, details = undefined) {
   const error = new Error(message);
@@ -249,6 +250,14 @@ function publicLocalUser(user) {
     displayName: user.displayName,
     role: user.role || "user",
     status: user.status || "active",
+    hasPassword: Boolean(user.passwordHash),
+    linkedProviders: [],
+    consent: {
+      version: user.privacyConsentVersion || LOCAL_PRIVACY_POLICY_VERSION,
+      privacyConsentAt: user.privacyConsentAt || user.createdAt || null,
+      ageConfirmedAt: user.ageConfirmedAt || user.privacyConsentAt || user.createdAt || null,
+      signupProvider: user.signupProvider || "local-email"
+    },
     createdAt: user.createdAt
   };
 }
@@ -288,6 +297,26 @@ function removeLocalKey(key) {
     globalThis.localStorage?.removeItem?.(key);
   } catch {
     writeLocalJson(key, null);
+  }
+}
+
+function removeSessionKey(key) {
+  try {
+    globalThis.sessionStorage?.removeItem?.(key);
+  } catch {
+    writeSessionJson(key, null);
+  }
+}
+
+function writeLocalSession(sessionData, keepLoggedIn = true) {
+  const persistent = keepLoggedIn !== false;
+  removeLocalKey(LOCAL_AUTH_KEYS.session);
+  removeSessionKey(LOCAL_AUTH_KEYS.session);
+  const payload = { ...sessionData, persistent };
+  if (persistent) {
+    writeLocalJson(LOCAL_AUTH_KEYS.session, payload);
+  } else {
+    writeSessionJson(LOCAL_AUTH_KEYS.session, payload);
   }
 }
 
@@ -340,19 +369,23 @@ function performGuestMerge(userId) {
  * 현재 브라우저에 저장된 로컬 로그인 세션을 조회한다.
  */
 export function getLocalSession() {
-  const saved = readLocalJson(LOCAL_AUTH_KEYS.session, null);
+  const localSaved = readLocalJson(LOCAL_AUTH_KEYS.session, null);
+  const sessionSaved = localSaved?.userId ? null : readSessionJson(LOCAL_AUTH_KEYS.session, null);
+  const saved = localSaved?.userId ? localSaved : sessionSaved;
   if (!saved?.userId) {
     return { authenticated: false, user: null, csrfToken: null, localOnly: true };
   }
   const user = readUsers().find((entry) => entry.id === saved.userId);
   if (!user) {
     removeLocalKey(LOCAL_AUTH_KEYS.session);
+    removeSessionKey(LOCAL_AUTH_KEYS.session);
     return { authenticated: false, user: null, csrfToken: null, localOnly: true };
   }
   return {
     authenticated: true,
     user: publicLocalUser(user),
     csrfToken: null,
+    keepLoggedIn: saved.persistent !== false && Boolean(localSaved?.userId),
     localOnly: true
   };
 }
@@ -365,7 +398,8 @@ export async function registerLocalAccount({
   displayName: rawDisplayName,
   password: rawPassword,
   ageConfirmed = false,
-  privacyConsent = false
+  privacyConsent = false,
+  keepLoggedIn = true
 } = {}) {
   if (ageConfirmed !== true || privacyConsent !== true) {
     throw createLocalError(400, "만 14세 이상 확인과 개인정보 수집·이용 필수 동의가 필요합니다.");
@@ -398,6 +432,9 @@ export async function registerLocalAccount({
     role: "user",
     status: "active",
     privacyConsentAt: now,
+    privacyConsentVersion: LOCAL_PRIVACY_POLICY_VERSION,
+    ageConfirmedAt: now,
+    signupProvider: "local-email",
     createdAt: now,
     updatedAt: now
   };
@@ -405,13 +442,15 @@ export async function registerLocalAccount({
   writeUsers(users);
 
   const user = publicLocalUser(record);
-  writeLocalJson(LOCAL_AUTH_KEYS.session, { userId: user.id, email: user.email, displayName: user.displayName });
+  const persistent = keepLoggedIn !== false;
+  writeLocalSession({ userId: user.id, email: user.email, displayName: user.displayName }, persistent);
   const merge = performGuestMerge(user.id);
 
   return {
     authenticated: true,
     user,
     csrfToken: null,
+    keepLoggedIn: persistent,
     merge,
     localOnly: true
   };
@@ -420,7 +459,7 @@ export async function registerLocalAccount({
 /**
  * 이 브라우저(localStorage)에 저장된 로컬 계정으로 로그인한다.
  */
-export async function loginLocalAccount({ email: rawEmail, password: rawPassword } = {}) {
+export async function loginLocalAccount({ email: rawEmail, password: rawPassword, keepLoggedIn = true } = {}) {
   const email = normalizeEmail(rawEmail);
   const password = String(rawPassword || "");
 
@@ -439,12 +478,14 @@ export async function loginLocalAccount({ email: rawEmail, password: rawPassword
   }
 
   const user = publicLocalUser(record);
-  writeLocalJson(LOCAL_AUTH_KEYS.session, { userId: user.id, email: user.email, displayName: user.displayName });
+  const persistent = keepLoggedIn !== false;
+  writeLocalSession({ userId: user.id, email: user.email, displayName: user.displayName }, persistent);
 
   return {
     authenticated: true,
     user,
     csrfToken: null,
+    keepLoggedIn: persistent,
     localOnly: true
   };
 }
@@ -454,7 +495,45 @@ export async function loginLocalAccount({ email: rawEmail, password: rawPassword
  */
 export function logoutLocalAccount() {
   removeLocalKey(LOCAL_AUTH_KEYS.session);
+  removeSessionKey(LOCAL_AUTH_KEYS.session);
   return { ok: true };
+}
+
+/**
+ * 현재 브라우저 로컬 계정의 열람·다운로드용 데이터(JSON)를 민감 해시 없이 정제해 반환한다(개인정보 보호법 제35조).
+ */
+export function exportLocalAccountData(userId) {
+  const userRecord = readUsers().find((entry) => entry.id === userId);
+  if (!userRecord) {
+    throw createLocalError(404, "계정을 찾을 수 없습니다.");
+  }
+  const pantryItems = readPantryList(userId);
+  const history = listLocalHistory(userId, 50);
+  return {
+    exportedAt: new Date().toISOString(),
+    privacyPolicyVersion: LOCAL_PRIVACY_POLICY_VERSION,
+    storageMode: "browser-local",
+    user: publicLocalUser(userRecord),
+    linkedProviders: [],
+    pantryItems: pantryItems.map((item) => ({
+      id: item.id,
+      name: item.name,
+      quantity: item.quantity || "",
+      expiresAt: item.expiresAt || null,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt
+    })),
+    menuSelections: (history.selections || []).map((entry) => ({
+      id: entry.id,
+      recommendationId: entry.recommendationId,
+      recipeId: entry.recipeId,
+      recipeName: entry.title || entry.recipeSnapshot?.name || "",
+      realizedSavings: Number(entry.realizedSavings ?? entry.estimatedSavings ?? 0),
+      createdAt: entry.createdAt
+    })),
+    totalSavings: Number(history.totalSavings || 0),
+    shortcuts: []
+  };
 }
 
 /**

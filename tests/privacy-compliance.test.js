@@ -31,10 +31,18 @@ describe("Korean PIPA (개인정보 보호법) disclosure and consent contracts"
       "제10조 (개인정보의 안전성 확보 조치)",
       "제11조 (개인정보 보호책임자 및 권익침해 구제방법)",
       "제12조 (개인정보 유출 시 72시간 내 통지 및 신고)",
+      "제13조 (개인정보 처리방침 변경 이력)",
+      "2026년 12월 27일",
       "72시간",
       "Vercel Inc.",
       "Supabase Inc.",
       "Google LLC",
+      "주식회사 카카오",
+      "네이버 주식회사",
+      "fi_oauth_state",
+      "fi_oauth_pending",
+      "내 데이터 다운로드",
+      "즉시 폐기",
       "1833-6972",
       "118"
     ];
@@ -43,21 +51,38 @@ describe("Korean PIPA (개인정보 보호법) disclosure and consent contracts"
     }
   });
 
-  test("all primary HTML pages expose a persistent link to privacy.html", async () => {
-    for (const pageName of ["index.html", "me.html", "tools.html", "ingredients.html", "ingredient.html", "privacy.html"]) {
+  test("all primary HTML pages expose persistent links to privacy.html and terms.html", async () => {
+    for (const pageName of ["index.html", "me.html", "tools.html", "ingredients.html", "ingredient.html", "privacy.html", "terms.html"]) {
       const html = await readFile(path.join(publicDir, pageName), "utf8");
       assert.ok(html.includes('href="./privacy.html"'), `${pageName} must link to ./privacy.html`);
+      assert.ok(html.includes('href="./terms.html"'), `${pageName} must link to ./terms.html`);
     }
   });
 
-  test("me.html and index.html provide consent, DB-only self-delete, breach banner, and admin breach controls", async () => {
+  test("terms.html is CSP-safe and discloses food safety, savings disclaimer, and social login rules", async () => {
+    const html = await readFile(path.join(publicDir, "terms.html"), "utf8");
+    assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)/i);
+    assert.doesNotMatch(html, /<style\b/i);
+    assert.doesNotMatch(html, /\bstyle=/i);
+    for (const token of ["서비스 이용약관", "간편로그인", "만 14세 이상", "참고용 정보", "회원 탈퇴"]) {
+      assert.ok(html.includes(token), `terms.html missing: ${token}`);
+    }
+  });
+
+  test("me.html and index.html provide consent, OAuth consent, linking, export, social-only self-delete, and breach controls", async () => {
     const meHtml = await readFile(path.join(publicDir, "me.html"), "utf8");
     const indexHtml = await readFile(path.join(publicDir, "index.html"), "utf8");
     assert.ok(meHtml.includes('id="registerAgeConsent"'));
     assert.ok(meHtml.includes('id="registerPrivacyConsent"'));
+    assert.ok(meHtml.includes('id="oauthConsentPanel"'));
+    assert.ok(meHtml.includes('id="oauthAgeConsent"'));
+    assert.ok(meHtml.includes('id="oauthPrivacyConsent"'));
+    assert.ok(meHtml.includes('id="linkedAccountsSection"'));
+    assert.ok(meHtml.includes('id="exportDataButton"'));
     assert.ok(meHtml.includes('id="clearLocalDataButton"'));
     assert.ok(meHtml.includes('id="deleteAccountSection"'));
     assert.ok(meHtml.includes('id="deleteAccountForm"'));
+    assert.ok(meHtml.includes('id="deleteAccountEmail"'));
     assert.ok(meHtml.includes('id="breachNoticeBanner"'));
     assert.ok(meHtml.includes("동의 거부 권리"));
     assert.ok(indexHtml.includes('id="breachNoticeBanner"'));
@@ -85,6 +110,13 @@ describe("Korean PIPA (개인정보 보호법) disclosure and consent contracts"
       assert.ok(response.headers.get("content-security-policy"));
       const body = await response.text();
       assert.ok(body.includes("개인정보 처리방침"));
+
+      const termsResponse = await fetch(`${origin}/terms.html`);
+      assert.equal(termsResponse.status, 200);
+      assert.match(termsResponse.headers.get("content-type") || "", /^text\/html(?:;|$)/);
+      assert.equal(termsResponse.headers.get("x-content-type-options"), "nosniff");
+      assert.ok(termsResponse.headers.get("content-security-policy"));
+      assert.ok((await termsResponse.text()).includes("서비스 이용약관"));
     } finally {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));

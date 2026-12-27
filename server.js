@@ -3,9 +3,10 @@
 
 import http from "node:http";
 import path from "node:path";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
+  PRIVACY_POLICY_VERSION,
   createCsrfToken,
   createSessionToken,
   hashClientAddress,
@@ -16,6 +17,21 @@ import {
   validatePassword,
   verifyPassword
 } from "./lib/auth.js";
+import {
+  buildAuthorizeUrl,
+  buildOAuthCallbackUrl,
+  constantTimeEqualText,
+  createOAuthState,
+  createPkcePair,
+  exchangeCodeForProfile,
+  getConfiguredOAuthProviders,
+  getOAuthProviderConfig,
+  getOAuthProviderLabel,
+  isValidOAuthProvider,
+  sanitizeReturnPath,
+  signOAuthPayload,
+  verifyOAuthPayload
+} from "./lib/oauth.js";
 import { createAdminHandlers, isAdminUser, normalizeUserRole, normalizeUserStatus } from "./lib/admin.js";
 import { toPublicBreachNotice } from "./lib/breach.js";
 import { createChatbotHarness } from "./lib/chatbot/harness.js";
@@ -31,15 +47,20 @@ import {
   clearSessionCookie,
   createRateLimiter,
   getClientIp,
+  getRequestOrigin,
   handleCorsPreflight,
   handleError,
   parseCookies,
   readJson,
+  resolveTrustedAppOrigin,
   sendJson,
+  sendRedirect,
+  serializeCookie,
   serializeGuestCookie,
   serializeSessionCookie,
   serveStatic
 } from "./lib/http.js";
+import { isEmailConfigured, sendPasswordResetEmail } from "./lib/mailer.js";
 import {
   buildIngredientCheck,
   createAiRecommendation,
@@ -52,7 +73,7 @@ import {
 import { createPublicRecipeStore } from "./lib/public-data/recipe-store.js";
 import { createIngredientPriceStore } from "./lib/public-data/price-store.js";
 import { createIngredientNutritionStore } from "./lib/public-data/nutrition-store.js";
-import { asObject, clampInt, normalizeShortText } from "./lib/shared.js";
+import { asObject, clampInt, normalizeShortText, trimTrailingSlash } from "./lib/shared.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -80,10 +101,14 @@ if (LEGACY_FLAG_IGNORED) {
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 const SESSION_COOKIE_NAME = "fi_session";
-const SESSION_TTL_DAYS = clampInt(process.env.SESSION_TTL_DAYS, 1, 30, 7);
+const SESSION_TTL_DAYS = clampInt(process.env.SESSION_TTL_DAYS, 1, 90, 30);
 const SESSION_TTL_MS = SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
+const TEMP_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const GUEST_COOKIE_NAME = "fi_guest";
 const GUEST_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const OAUTH_STATE_COOKIE_NAME = "fi_oauth_state";
+const OAUTH_PENDING_COOKIE_NAME = "fi_oauth_pending";
+const OAUTH_FLOW_TTL_SECONDS = 600;
 const ADMIN_OVERVIEW_CACHE_TTL_MS = clampInt(process.env.ADMIN_OVERVIEW_CACHE_TTL_SECONDS, 10, 30, 10) * 1000;
 const SESSION_CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -111,7 +136,8 @@ const STATELESS_API_ROUTES = new Set([
   "GET /api/public-data/recipes",
   "GET /api/public-data/prices",
   "GET /api/public-data/nutrition",
-  "GET /api/notices/security"
+  "GET /api/notices/security",
+  "GET /api/auth/providers"
 ]);
 
 // 문의 챗봇: Gemini 하네스 + 앱 지식 묶음(서버 시작 시 한 번 생성)
@@ -241,6 +267,9 @@ export async function handleRequest(request, response) {
         // 화면이 이 값을 보고 로그인·저장 UI를 숨긴다.
         storageMode: STORAGE_DISABLED ? "none" : "server",
         authConfigured: !STORAGE_DISABLED,
+        emailConfigured: isEmailConfigured(),
+        socialProviders: STORAGE_DISABLED ? [] : getConfiguredOAuthProviders(),
+        privacyPolicyVersion: PRIVACY_POLICY_VERSION,
         chatbotProvider: chatbot.provider,
         chatbotModel: chatbot.configured ? chatbot.model : null
       });
@@ -256,6 +285,14 @@ export async function handleRequest(request, response) {
       const route = `${request.method} ${url.pathname}`;
       if (route === "GET /api/auth/session") {
         sendJson(response, 200, { authenticated: false, user: null, csrfToken: null, storageMode: "none" });
+        return;
+      }
+      if (route === "GET /api/auth/providers") {
+        sendJson(response, 200, { providers: [], storageMode: "none", privacyPolicyVersion: PRIVACY_POLICY_VERSION });
+        return;
+      }
+      if (route === "GET /api/auth/oauth/pending") {
+        sendJson(response, 200, { pending: false, storageMode: "none" });
         return;
       }
       if (route === "POST /api/guest/session") {
@@ -274,6 +311,41 @@ export async function handleRequest(request, response) {
       await handleGuestSession(request, response);
       return;
     }
+    if (request.method === "GET" && url.pathname === "/api/auth/providers") {
+      sendJson(response, 200, {
+        providers: dbUnavailable ? [] : getConfiguredOAuthProviders(),
+        storageMode: dbUnavailable ? "none" : "server",
+        privacyPolicyVersion: PRIVACY_POLICY_VERSION
+      });
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/auth/oauth/pending") {
+      await handleOAuthPending(request, response);
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/auth/oauth/complete-signup") {
+      await handleOAuthCompleteSignup(request, response);
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/auth/oauth/cancel-pending") {
+      await handleOAuthCancelPending(request, response);
+      return;
+    }
+    const oauthStartMatch = url.pathname.match(/^\/api\/auth\/oauth\/([^/]+)\/start$/);
+    if (oauthStartMatch && request.method === "GET") {
+      await handleOAuthStart(request, response, url, decodeRouteParam(oauthStartMatch[1]));
+      return;
+    }
+    const oauthCallbackMatch = url.pathname.match(/^\/api\/auth\/oauth\/([^/]+)\/callback$/);
+    if (oauthCallbackMatch && request.method === "GET") {
+      await handleOAuthCallback(request, response, url, decodeRouteParam(oauthCallbackMatch[1]));
+      return;
+    }
+    const oauthUnlinkMatch = url.pathname.match(/^\/api\/auth\/oauth\/([^/]+)$/);
+    if (oauthUnlinkMatch && request.method === "DELETE") {
+      await handleOAuthUnlink(request, response, decodeRouteParam(oauthUnlinkMatch[1]));
+      return;
+    }
     if (request.method === "POST" && url.pathname === "/api/auth/register") {
       await handleRegister(request, response);
       return;
@@ -288,6 +360,22 @@ export async function handleRequest(request, response) {
     }
     if (request.method === "GET" && url.pathname === "/api/auth/session") {
       await handleSession(request, response);
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/auth/password") {
+      await handleUpdatePassword(request, response);
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/auth/password-reset/request") {
+      await handlePasswordResetRequest(request, response);
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/auth/password-reset/confirm") {
+      await handlePasswordResetConfirm(request, response);
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/auth/account/export") {
+      await handleExportAccountData(request, response);
       return;
     }
     if (
@@ -657,6 +745,16 @@ function duplicateSelectionError(selection) {
   return new HttpError(409, "이미 선택한 추천입니다.", { selection });
 }
 
+function deriveAdoptedRecommendationId(userId, sourceRecommendationId) {
+  const hex = createHash("sha256")
+    .update(`adopt:${userId}:${sourceRecommendationId}`)
+    .digest("hex");
+  const variant = ((Number.parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80)
+    .toString(16)
+    .padStart(2, "0");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(18, 20)}-${hex.slice(20, 32)}`;
+}
+
 async function handleMenuSelection(request, response) {
   const owner = await requireRequestOwner(request);
   const payload = asObject(await readJson(request, 12_000));
@@ -682,7 +780,42 @@ async function handleMenuSelection(request, response) {
     throw duplicateSelectionError(prior);
   }
 
-  const exposure = await db.getRecommendationExposure({ recommendationId, userId: owner.userId, guestSessionId: owner.guestSessionId });
+  let effectiveRecommendationId = recommendationId;
+  let exposure = await db.getRecommendationExposure({ recommendationId, userId: owner.userId, guestSessionId: owner.guestSessionId });
+  if (!exposure && owner.userId) {
+    const guest = await resolveGuestSession(request);
+    if (guest) {
+      const guestExposure = await db.getRecommendationExposure({ recommendationId, userId: null, guestSessionId: guest.id });
+      if (guestExposure) {
+        const guestPrior = await db.findMenuSelection({ userId: null, guestSessionId: guest.id, recommendationId });
+        if (guestPrior) {
+          throw duplicateSelectionError(guestPrior);
+        }
+        const adoptedId = deriveAdoptedRecommendationId(owner.userId, recommendationId);
+        const adoptedPrior = await db.findMenuSelection({ userId: owner.userId, guestSessionId: null, recommendationId: adoptedId });
+        if (adoptedPrior) {
+          throw duplicateSelectionError(adoptedPrior);
+        }
+        let adoptedExposure = await db.getRecommendationExposure({ recommendationId: adoptedId, userId: owner.userId, guestSessionId: null });
+        if (!adoptedExposure) {
+          const guestSnapshot = guestExposure.snapshot || guestExposure.recommendation || null;
+          adoptedExposure = await db.recordRecommendationExposure({
+            userId: owner.userId,
+            guestSessionId: null,
+            recommendationId: adoptedId,
+            inputIngredients: guestExposure.inputIngredients || [],
+            preferences: guestExposure.preferences || {},
+            snapshot: guestSnapshot,
+            recommendation: guestSnapshot,
+            source: guestExposure.source || "fallback",
+            createdAt: guestExposure.createdAt || new Date().toISOString()
+          });
+        }
+        exposure = adoptedExposure || guestExposure;
+        effectiveRecommendationId = adoptedId;
+      }
+    }
+  }
   const snapshot = exposure?.snapshot || exposure?.recommendation;
   const recipe = (snapshot?.recipes || []).find((item) => item.id === recipeId || item.recipeId === recipeId);
   if (!recipe) {
@@ -693,7 +826,7 @@ async function handleMenuSelection(request, response) {
     const selection = await db.recordMenuSelection({
       userId: owner.userId,
       guestSessionId: owner.guestSessionId,
-      recommendationId,
+      recommendationId: effectiveRecommendationId,
       recipeId,
       idempotencyKey,
       recipeSnapshot: recipe,
@@ -746,6 +879,12 @@ async function handleRegister(request, response) {
 
   const passwordHash = await hashPassword(password);
   const now = new Date().toISOString();
+  const consentMeta = {
+    version: PRIVACY_POLICY_VERSION,
+    privacyConsentAt: now,
+    ageConfirmedAt: now,
+    signupProvider: "email"
+  };
   const record = {
     id: randomUUID(),
     email,
@@ -753,7 +892,11 @@ async function handleRegister(request, response) {
     passwordHash,
     role: "user",
     status: "active",
-    permissions: {},
+    permissions: { consent: consentMeta },
+    privacyConsentAt: now,
+    privacyConsentVersion: PRIVACY_POLICY_VERSION,
+    ageConfirmedAt: now,
+    signupProvider: "email",
     createdAt: now,
     updatedAt: now
   };
@@ -762,7 +905,7 @@ async function handleRegister(request, response) {
   }
   let user;
   try {
-    user = publicUser(await db.insertUser(record));
+    user = publicUser(await db.insertUser(record), []);
   } catch (error) {
     if (isUniqueConstraintError(error)) {
       throw new HttpError(409, "이미 가입된 이메일입니다.");
@@ -770,7 +913,8 @@ async function handleRegister(request, response) {
     throw error;
   }
 
-  const session = await createUserSession(user, request);
+  const keepLoggedIn = payload.keepLoggedIn !== false;
+  const session = await createUserSession(user, request, { persistent: keepLoggedIn });
   let merge = null;
   if (guest) {
     merge = await db.mergeGuestIntoAccount({
@@ -780,11 +924,23 @@ async function handleRegister(request, response) {
     });
   }
   const mergeComplete = !guest || Boolean(merge?.completed ?? ["completed", "succeeded"].includes(merge?.status));
+  if (guest && mergeComplete && typeof db.transferGuestRecommendationExposures === "function") {
+    try {
+      await db.transferGuestRecommendationExposures(guest.id, user.id);
+    } catch {
+      // 추천 노출 소유권 이전이 실패해도 가입·병합 완료 응답은 유지한다.
+    }
+  }
   const cookies = [
     session.cookie,
     ...(guest && mergeComplete ? [clearGuestCookie(request, { cookieName: GUEST_COOKIE_NAME })] : [])
   ];
-  sendJson(response, 201, { authenticated: true, user, csrfToken: session.csrfToken, merge }, { "Set-Cookie": cookies });
+  sendJson(
+    response,
+    201,
+    { authenticated: true, user, csrfToken: session.csrfToken, keepLoggedIn: session.persistent, merge },
+    { "Set-Cookie": cookies }
+  );
 }
 
 async function handleLogin(request, response) {
@@ -801,10 +957,10 @@ async function handleLogin(request, response) {
   }
 
   const userRecord = await db.findUserByEmail(email);
-  // 계정이 없어도 같은 scrypt 검증을 거쳐 응답 시간이 같게 한다(시간 차로 가입 여부를 알아내지 못하게).
+  // 계정이 없거나 소셜 전용 계정(passwordHash=null)이어도 같은 scrypt 검증을 거쳐 응답 시간이 같게 한다.
   dummyPasswordHashPromise ||= hashPassword(createSessionToken());
   const storedHash = userRecord?.passwordHash || (await dummyPasswordHashPromise);
-  const validPassword = (await verifyPassword(password, storedHash)) && Boolean(userRecord);
+  const validPassword = (await verifyPassword(password, storedHash)) && Boolean(userRecord?.passwordHash);
 
   if (!validPassword) {
     throw new HttpError(401, "이메일 또는 비밀번호가 올바르지 않습니다.");
@@ -814,14 +970,17 @@ async function handleLogin(request, response) {
     throw new HttpError(403, "비활성화된 계정입니다. 관리자에게 문의해 주세요.");
   }
 
-  const session = await createUserSession(userRecord, request);
+  const keepLoggedIn = payload.keepLoggedIn !== false;
+  const session = await createUserSession(userRecord, request, { persistent: keepLoggedIn });
+  const linkedProviders = await listSafeLinkedProviders(userRecord.id);
   sendJson(
     response,
     200,
     {
       authenticated: true,
-      user: publicUser(userRecord),
-      csrfToken: session.csrfToken
+      user: publicUser(userRecord, linkedProviders),
+      csrfToken: session.csrfToken,
+      keepLoggedIn: session.persistent
     },
     { "Set-Cookie": session.cookie }
   );
@@ -836,7 +995,17 @@ async function handleLogout(request, response) {
     requestContextCache.delete(request);
   }
 
-  sendJson(response, 200, { ok: true }, { "Set-Cookie": clearSessionCookie(request, { cookieName: SESSION_COOKIE_NAME }) });
+  sendJson(
+    response,
+    200,
+    { ok: true },
+    {
+      "Set-Cookie": [
+        clearSessionCookie(request, { cookieName: SESSION_COOKIE_NAME }),
+        clearOAuthCookie(OAUTH_PENDING_COOKIE_NAME, request)
+      ]
+    }
+  );
 }
 
 async function handleSession(request, response) {
@@ -849,10 +1018,590 @@ async function handleSession(request, response) {
     return;
   }
 
+  const linkedProviders = await listSafeLinkedProviders(auth.user.id);
   sendJson(response, 200, {
     authenticated: true,
-    user: publicUser(auth.user),
+    user: publicUser(auth.user, linkedProviders),
     csrfToken: auth.session.csrfToken
+  });
+}
+
+function serializeOAuthCookie(name, value, request, maxAgeSeconds = OAUTH_FLOW_TTL_SECONDS) {
+  return serializeCookie(name, value, request, { maxAgeSeconds, sameSite: "Lax" });
+}
+
+function clearOAuthCookie(name, request) {
+  return serializeCookie(name, "", request, { maxAgeSeconds: 0, sameSite: "Lax" });
+}
+
+async function listSafeLinkedProviders(userId) {
+  if (!userId || typeof db.listOAuthIdentitiesByUserId !== "function") {
+    return [];
+  }
+  const rows = await db.listOAuthIdentitiesByUserId(userId);
+  return rows.map((row) => ({
+    provider: row.provider,
+    label: getOAuthProviderLabel(row.provider),
+    providerEmail: row.providerEmail || null,
+    createdAt: row.createdAt || null
+  }));
+}
+
+async function handleOAuthStart(request, response, url, providerParam) {
+  const provider = String(providerParam || "").trim().toLowerCase();
+  const nextPath = sanitizeReturnPath(url.searchParams.get("next"), "/");
+  const mode = url.searchParams.get("mode") === "link" ? "link" : "login";
+
+  if (!isValidOAuthProvider(provider) || !getOAuthProviderConfig(provider)) {
+    sendRedirect(response, `/me.html?oauthError=provider_unavailable#login`);
+    return;
+  }
+
+  let userId = null;
+  if (mode === "link") {
+    const fetchSite = String(request.headers["sec-fetch-site"] || "").toLowerCase();
+    if (fetchSite === "cross-site") {
+      sendRedirect(response, `/me.html?oauthError=invalid_state`);
+      return;
+    }
+    const auth = await resolveSession(request);
+    if (!auth) {
+      sendRedirect(response, `/me.html?oauthError=login_required#login`);
+      return;
+    }
+    userId = auth.user.id;
+  }
+
+  const state = createOAuthState();
+  const pkce = createPkcePair();
+  const redirectUri = buildOAuthCallbackUrl(request, provider);
+  const stateToken = signOAuthPayload(
+    {
+      provider,
+      state,
+      codeVerifier: pkce.codeVerifier,
+      mode,
+      userId,
+      next: mode === "link" ? "/me.html" : nextPath
+    },
+    { ttlSeconds: OAUTH_FLOW_TTL_SECONDS }
+  );
+
+  const authorizeUrl = buildAuthorizeUrl({
+    provider,
+    state,
+    codeChallenge: pkce.codeChallenge,
+    redirectUri
+  });
+
+  sendRedirect(response, authorizeUrl, {
+    "Set-Cookie": serializeOAuthCookie(OAUTH_STATE_COOKIE_NAME, stateToken, request, OAUTH_FLOW_TTL_SECONDS)
+  });
+}
+
+async function handleOAuthCallback(request, response, url, providerParam) {
+  const provider = String(providerParam || "").trim().toLowerCase();
+  const clearStateHeader = clearOAuthCookie(OAUTH_STATE_COOKIE_NAME, request);
+  const cookies = parseCookies(request.headers.cookie || "");
+  const statePayload = verifyOAuthPayload(cookies[OAUTH_STATE_COOKIE_NAME]);
+
+  if (!isValidOAuthProvider(provider) || !getOAuthProviderConfig(provider)) {
+    sendRedirect(response, "/me.html?oauthError=provider_unavailable#login", { "Set-Cookie": clearStateHeader });
+    return;
+  }
+
+  const providerError = String(url.searchParams.get("error") || "").trim();
+  if (providerError) {
+    const target = statePayload?.mode === "link"
+      ? "/me.html?oauthError=cancelled"
+      : "/me.html?oauthError=cancelled#login";
+    sendRedirect(response, target, { "Set-Cookie": clearStateHeader });
+    return;
+  }
+
+  const code = String(url.searchParams.get("code") || "").trim();
+  const returnedState = String(url.searchParams.get("state") || "").trim();
+  if (
+    !statePayload ||
+    statePayload.provider !== provider ||
+    !code ||
+    !constantTimeEqualText(returnedState, statePayload.state)
+  ) {
+    sendRedirect(response, "/me.html?oauthError=invalid_state#login", { "Set-Cookie": clearStateHeader });
+    return;
+  }
+
+  const safeNext = sanitizeReturnPath(statePayload.next, "/");
+  let profile;
+  try {
+    profile = await exchangeCodeForProfile({
+      provider,
+      code,
+      codeVerifier: statePayload.codeVerifier,
+      state: returnedState,
+      redirectUri: buildOAuthCallbackUrl(request, provider)
+    });
+  } catch {
+    sendRedirect(response, "/me.html?oauthError=exchange_failed#login", { "Set-Cookie": clearStateHeader });
+    return;
+  }
+
+  if (statePayload.mode === "link") {
+    const auth = await resolveSession(request);
+    if (!auth || auth.user.id !== statePayload.userId) {
+      sendRedirect(response, "/me.html?oauthError=login_required#login", { "Set-Cookie": clearStateHeader });
+      return;
+    }
+    const existing = await db.findOAuthIdentity(provider, profile.providerUserId);
+    if (existing && existing.userId !== auth.user.id) {
+      sendRedirect(response, "/me.html?oauthError=already_linked", { "Set-Cookie": clearStateHeader });
+      return;
+    }
+    if (!existing) {
+      const now = new Date().toISOString();
+      try {
+        await db.insertOAuthIdentity({
+          id: randomUUID(),
+          userId: auth.user.id,
+          provider,
+          providerUserId: profile.providerUserId,
+          providerEmail: profile.email || null,
+          providerDisplayName: profile.displayName || null,
+          createdAt: now,
+          updatedAt: now
+        });
+      } catch (error) {
+        if (isUniqueConstraintError(error)) {
+          sendRedirect(response, "/me.html?oauthError=already_linked", { "Set-Cookie": clearStateHeader });
+          return;
+        }
+        throw error;
+      }
+    }
+    sendRedirect(response, `/me.html?oauthNotice=linked&provider=${encodeURIComponent(provider)}`, {
+      "Set-Cookie": clearStateHeader
+    });
+    return;
+  }
+
+  const existingIdentity = await db.findOAuthIdentity(provider, profile.providerUserId);
+  if (existingIdentity) {
+    const userRecord = await db.findUserById(existingIdentity.userId);
+    if (!userRecord) {
+      sendRedirect(response, "/me.html?oauthError=account_missing#login", { "Set-Cookie": clearStateHeader });
+      return;
+    }
+    if (normalizeUserStatus(userRecord.status) !== "active") {
+      sendRedirect(response, "/me.html?oauthError=suspended#login", { "Set-Cookie": clearStateHeader });
+      return;
+    }
+    const session = await createUserSession(userRecord, request);
+    sendRedirect(response, safeNext, {
+      "Set-Cookie": [clearStateHeader, clearOAuthCookie(OAUTH_PENDING_COOKIE_NAME, request), session.cookie]
+    });
+    return;
+  }
+
+  // 계정 탈취 방지: 이미 가입된 이메일과 일치하는 신규 소셜 로그인은 자동 병합하지 않고 기존 로그인 후 연동을 안내한다.
+  if (profile.email && (await db.findUserByEmail(profile.email))) {
+    sendRedirect(
+      response,
+      `/me.html?oauthError=email_exists&provider=${encodeURIComponent(provider)}&email=${encodeURIComponent(profile.email)}#login`,
+      { "Set-Cookie": clearStateHeader }
+    );
+    return;
+  }
+
+  // 개인정보 보호법 제15조·제22조·제22조의2: 신규 간편로그인 사용자는 필수 동의 완료 전까지 DB에 계정을 생성하지 않는다.
+  const pendingToken = signOAuthPayload(
+    {
+      provider,
+      providerUserId: profile.providerUserId,
+      email: profile.email || "",
+      emailVerified: Boolean(profile.emailVerified),
+      displayName: profile.displayName || "",
+      next: safeNext
+    },
+    { ttlSeconds: OAUTH_FLOW_TTL_SECONDS }
+  );
+
+  const consentUrl = `/me.html?oauth=consent&next=${encodeURIComponent(safeNext)}#oauth-consent`;
+  sendRedirect(response, consentUrl, {
+    "Set-Cookie": [
+      clearStateHeader,
+      serializeOAuthCookie(OAUTH_PENDING_COOKIE_NAME, pendingToken, request, OAUTH_FLOW_TTL_SECONDS)
+    ]
+  });
+}
+
+async function handleOAuthPending(request, response) {
+  const cookies = parseCookies(request.headers.cookie || "");
+  const pending = verifyOAuthPayload(cookies[OAUTH_PENDING_COOKIE_NAME]);
+  if (!pending || !isValidOAuthProvider(pending.provider) || !pending.providerUserId) {
+    sendJson(response, 200, { pending: false });
+    return;
+  }
+  sendJson(response, 200, {
+    pending: true,
+    provider: pending.provider,
+    providerLabel: getOAuthProviderLabel(pending.provider),
+    email: pending.email || "",
+    emailVerified: Boolean(pending.emailVerified),
+    displayName: pending.displayName || "",
+    needsEmail: !pending.email,
+    next: sanitizeReturnPath(pending.next, "/")
+  });
+}
+
+async function handleOAuthCancelPending(request, response) {
+  sendJson(
+    response,
+    200,
+    { ok: true },
+    { "Set-Cookie": clearOAuthCookie(OAUTH_PENDING_COOKIE_NAME, request) }
+  );
+}
+
+async function handleOAuthCompleteSignup(request, response) {
+  const cookies = parseCookies(request.headers.cookie || "");
+  const pending = verifyOAuthPayload(cookies[OAUTH_PENDING_COOKIE_NAME]);
+  if (!pending || !isValidOAuthProvider(pending.provider) || !pending.providerUserId) {
+    throw new HttpError(400, "간편로그인 인증 시간이 만료되었습니다. 다시 시도해 주세요.");
+  }
+
+  const payload = asObject(await readJson(request, 16_000));
+  const guest = await resolveGuestSession(request);
+  if (guest) {
+    assertGuestCsrf(request, guest);
+  }
+  const guestMergeIdempotencyKey = guest ? normalizeShortText(payload.guestMergeIdempotencyKey, 160) : null;
+  if (guest && !guestMergeIdempotencyKey) {
+    throw new HttpError(400, "게스트 병합 요청 키가 필요합니다.");
+  }
+
+  if (payload.ageConfirmed !== true || payload.privacyConsent !== true) {
+    throw new HttpError(400, "만 14세 이상 확인과 개인정보 수집·이용 필수 동의가 필요합니다.");
+  }
+
+  const email = normalizeEmail(pending.email || payload.email);
+  if (!validateEmail(email)) {
+    throw new HttpError(400, "올바른 이메일 주소를 입력해 주세요.");
+  }
+
+  if (await db.findOAuthIdentity(pending.provider, pending.providerUserId)) {
+    throw new HttpError(409, "이미 연동된 간편로그인 계정입니다. 다시 로그인해 주세요.");
+  }
+  if (await db.findUserByEmail(email)) {
+    throw new HttpError(409, "이미 가입된 이메일입니다. 기존 계정으로 로그인한 뒤 내 정보에서 간편로그인을 연동해 주세요.");
+  }
+
+  const displayName = normalizeDisplayName(payload.displayName || pending.displayName, email);
+  const now = new Date().toISOString();
+  const consentMeta = {
+    version: PRIVACY_POLICY_VERSION,
+    privacyConsentAt: now,
+    ageConfirmedAt: now,
+    signupProvider: pending.provider
+  };
+  const userRecord = {
+    id: randomUUID(),
+    email,
+    displayName,
+    passwordHash: null,
+    role: "user",
+    status: "active",
+    permissions: { consent: consentMeta },
+    privacyConsentAt: now,
+    privacyConsentVersion: PRIVACY_POLICY_VERSION,
+    ageConfirmedAt: now,
+    signupProvider: pending.provider,
+    createdAt: now,
+    updatedAt: now
+  };
+
+  let createdUser;
+  try {
+    createdUser = await db.insertUser(userRecord);
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      throw new HttpError(409, "이미 가입된 이메일입니다.");
+    }
+    throw error;
+  }
+
+  try {
+    await db.insertOAuthIdentity({
+      id: randomUUID(),
+      userId: createdUser.id,
+      provider: pending.provider,
+      providerUserId: pending.providerUserId,
+      providerEmail: pending.email || email,
+      providerDisplayName: pending.displayName || displayName,
+      createdAt: now,
+      updatedAt: now
+    });
+  } catch (error) {
+    await db.deleteUserAccount(createdUser.id).catch(() => {});
+    if (isUniqueConstraintError(error)) {
+      throw new HttpError(409, "이미 연동된 간편로그인 계정입니다.");
+    }
+    throw error;
+  }
+
+  const session = await createUserSession(createdUser, request);
+  let merge = null;
+  if (guest) {
+    merge = await db.mergeGuestIntoAccount({
+      guestSessionId: guest.id,
+      userId: createdUser.id,
+      idempotencyKey: guestMergeIdempotencyKey
+    });
+  }
+  const mergeComplete = !guest || Boolean(merge?.completed ?? ["completed", "succeeded"].includes(merge?.status));
+  if (guest && mergeComplete && typeof db.transferGuestRecommendationExposures === "function") {
+    try {
+      await db.transferGuestRecommendationExposures(guest.id, createdUser.id);
+    } catch {
+      // 추천 노출 소유권 이전 실패 시에도 가입 완료 응답 유지
+    }
+  }
+
+  const linkedProviders = await listSafeLinkedProviders(createdUser.id);
+  const responseCookies = [
+    session.cookie,
+    clearOAuthCookie(OAUTH_PENDING_COOKIE_NAME, request),
+    ...(guest && mergeComplete ? [clearGuestCookie(request, { cookieName: GUEST_COOKIE_NAME })] : [])
+  ];
+  sendJson(
+    response,
+    201,
+    {
+      authenticated: true,
+      user: publicUser(createdUser, linkedProviders),
+      csrfToken: session.csrfToken,
+      merge,
+      next: sanitizeReturnPath(pending.next, "/")
+    },
+    { "Set-Cookie": responseCookies }
+  );
+}
+
+async function handleOAuthUnlink(request, response, providerParam) {
+  const auth = await requireSession(request, { requireCsrf: true });
+  const provider = String(providerParam || "").trim().toLowerCase();
+  if (!isValidOAuthProvider(provider)) {
+    throw new HttpError(400, "지원하지 않는 간편로그인 제공자입니다.");
+  }
+  const userRecord = await db.findUserById(auth.user.id);
+  if (!userRecord) {
+    throw new HttpError(404, "계정을 찾을 수 없습니다.");
+  }
+  const currentLinks = await db.listOAuthIdentitiesByUserId(auth.user.id);
+  const target = currentLinks.find((item) => item.provider === provider);
+  if (!target) {
+    throw new HttpError(404, "연동된 간편로그인 계정이 아닙니다.");
+  }
+  if (!userRecord.passwordHash && currentLinks.length <= 1) {
+    throw new HttpError(
+      400,
+      "마지막 로그인 수단은 해제할 수 없습니다. 비밀번호를 먼저 설정하거나 다른 간편로그인을 연결해 주세요."
+    );
+  }
+  await db.deleteOAuthIdentity(auth.user.id, provider);
+  const linkedProviders = await listSafeLinkedProviders(auth.user.id);
+  sendJson(response, 200, { ok: true, linkedProviders });
+}
+
+async function handleUpdatePassword(request, response) {
+  const auth = await requireSession(request, { requireCsrf: true });
+  if (!rateLimiter.enforceKey(`auth-email:${hashClientAddress(auth.user.email)}`, response, 10, 60_000)) {
+    return;
+  }
+  const payload = asObject(await readJson(request, 8_000));
+  const userRecord = await db.findUserById(auth.user.id);
+  if (!userRecord) {
+    throw new HttpError(404, "계정을 찾을 수 없습니다.");
+  }
+
+  if (userRecord.passwordHash) {
+    const currentPassword = String(payload.currentPassword || "");
+    if (!currentPassword || !(await verifyPassword(currentPassword, userRecord.passwordHash))) {
+      throw new HttpError(401, "현재 비밀번호가 올바르지 않습니다.");
+    }
+  }
+
+  const newPassword = String(payload.newPassword || "");
+  const failures = validatePassword(newPassword);
+  if (failures.length) {
+    throw new HttpError(400, "비밀번호 보안 기준을 확인해 주세요.", failures);
+  }
+
+  const nextHash = await hashPassword(newPassword);
+  const updatedAt = new Date().toISOString();
+  await db.updateUserPassword(auth.user.id, nextHash, updatedAt);
+  if (typeof db.deleteOtherSessionsByUserId === "function") {
+    await db.deleteOtherSessionsByUserId(auth.user.id, auth.session.tokenHash);
+  }
+  const linkedProviders = await listSafeLinkedProviders(auth.user.id);
+  sendJson(response, 200, {
+    ok: true,
+    hasPassword: true,
+    user: publicUser({ ...userRecord, passwordHash: nextHash, updatedAt }, linkedProviders)
+  });
+}
+
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
+
+function resolvePasswordResetOrigin(request) {
+  return trimTrailingSlash(resolveTrustedAppOrigin(request));
+}
+
+async function handlePasswordResetRequest(request, response) {
+  const payload = asObject(await readJson(request, 8_000));
+  const email = normalizeEmail(payload.email);
+  if (!validateEmail(email)) {
+    throw new HttpError(400, "올바른 이메일 주소를 입력해 주세요.");
+  }
+
+  // 계정 열거 방지 + 남용 방지: 동일 이메일 재설정 요청은 15분당 5회로 제한한다.
+  if (!rateLimiter.enforceKey(`pwd-reset-email:${hashClientAddress(email)}`, response, 5, 15 * 60_000)) {
+    return;
+  }
+
+  const emailConfigured = isEmailConfigured();
+  const user = await db.findUserByEmail(email);
+  if (user && normalizeUserStatus(user.status) === "active") {
+    const rawToken = createSessionToken();
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + PASSWORD_RESET_TTL_MS).toISOString();
+    await db.createPasswordResetToken({
+      id: randomUUID(),
+      userId: user.id,
+      tokenHash: hashSessionToken(rawToken),
+      expiresAt,
+      usedAt: null,
+      requestedIpHash: hashClientAddress(getClientIp(request)),
+      createdAt: now.toISOString()
+    });
+    const origin = resolvePasswordResetOrigin(request);
+    if (origin) {
+      const resetUrl = `${origin}/me.html?resetToken=${encodeURIComponent(rawToken)}#reset-password`;
+      await sendPasswordResetEmail({
+        to: user.email,
+        displayName: user.displayName,
+        resetUrl,
+        expiresMinutes: 30
+      });
+    } else if (IS_DEPLOYED) {
+      console.warn("[password-reset] APP_BASE_URL is not configured; skipped sending reset email");
+    }
+  }
+
+  sendJson(response, 200, {
+    ok: true,
+    emailConfigured,
+    message: emailConfigured
+      ? "입력하신 이메일로 가입된 계정이 있다면 비밀번호 재설정 안내 메일을 발송했습니다. 메일함과 스팸함을 확인해 주세요."
+      : "비밀번호 재설정 요청이 접수되었습니다. 현재 서버에 이메일 발송 설정이 연결되어 있지 않아 메일이 발송되지 않을 수 있습니다."
+  });
+}
+
+async function handlePasswordResetConfirm(request, response) {
+  const payload = asObject(await readJson(request, 8_000));
+  const rawToken = String(payload.token || "").trim();
+  const newPassword = String(payload.newPassword || "");
+
+  if (!rawToken || rawToken.length < 20 || rawToken.length > 256) {
+    throw new HttpError(400, "비밀번호 재설정 링크가 올바르지 않습니다. 다시 요청해 주세요.");
+  }
+  const failures = validatePassword(newPassword);
+  if (failures.length) {
+    throw new HttpError(400, "비밀번호 보안 기준을 확인해 주세요.", failures);
+  }
+
+  const nowIso = new Date().toISOString();
+  const tokenHash = hashSessionToken(rawToken);
+  const resetRecord = await db.findActivePasswordResetTokenByHash(tokenHash, nowIso);
+  if (!resetRecord) {
+    throw new HttpError(400, "비밀번호 재설정 링크가 만료되었거나 이미 사용되었습니다. 다시 요청해 주세요.");
+  }
+
+  const user = await db.findUserById(resetRecord.userId);
+  if (!user || normalizeUserStatus(user.status) !== "active") {
+    throw new HttpError(400, "비밀번호를 재설정할 수 없는 계정입니다.");
+  }
+
+  const consumed = await db.markPasswordResetTokenUsed(resetRecord.id, nowIso);
+  if (!consumed) {
+    throw new HttpError(400, "비밀번호 재설정 링크가 만료되었거나 이미 사용되었습니다. 다시 요청해 주세요.");
+  }
+
+  const nextHash = await hashPassword(newPassword);
+  await db.updateUserPassword(user.id, nextHash, nowIso);
+  await db.deleteSessionsByUserId(user.id);
+  if (typeof db.deletePasswordResetTokensByUserId === "function") {
+    await db.deletePasswordResetTokensByUserId(user.id);
+  }
+  requestContextCache.delete(request);
+
+  sendJson(
+    response,
+    200,
+    {
+      ok: true,
+      message: "비밀번호가 재설정되었습니다. 새 비밀번호로 로그인해 주세요."
+    },
+    {
+      "Set-Cookie": clearSessionCookie(request, { cookieName: SESSION_COOKIE_NAME })
+    }
+  );
+}
+
+async function handleExportAccountData(request, response) {
+  const auth = await requireSession(request);
+  const [userRecord, linkedProviders, pantryItems, history, shortcuts] = await Promise.all([
+    db.findUserById(auth.user.id),
+    listSafeLinkedProviders(auth.user.id),
+    db.listPantryItems({ userId: auth.user.id, guestSessionId: null }),
+    db.getRecommendationHistory(auth.user.id, 50),
+    db.listShortcuts({ userId: auth.user.id, guestSessionId: null })
+  ]);
+  if (!userRecord) {
+    throw new HttpError(404, "계정을 찾을 수 없습니다.");
+  }
+
+  const exportPayload = {
+    exportedAt: new Date().toISOString(),
+    privacyPolicyVersion: PRIVACY_POLICY_VERSION,
+    storageMode: "server",
+    user: publicUser(userRecord, linkedProviders),
+    linkedProviders,
+    pantryItems: (pantryItems || []).map((item) => ({
+      id: item.id,
+      name: item.name,
+      quantity: item.quantity || "",
+      expiresAt: item.expiresAt || null,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt
+    })),
+    menuSelections: (history?.selections || history?.logs || []).map((entry) => ({
+      id: entry.id,
+      recommendationId: entry.recommendationId,
+      recipeId: entry.recipeId,
+      recipeName: entry.recipeSnapshot?.name || entry.snapshot?.name || "",
+      realizedSavings: Number(entry.realizedSavings ?? entry.estimatedSavings ?? 0),
+      createdAt: entry.createdAt
+    })),
+    totalSavings: Number(history?.totalSavings || 0),
+    shortcuts: (shortcuts || []).map((item) => ({
+      shortcutId: item.shortcutId,
+      shortcutSnapshot: item.shortcutSnapshot || {},
+      createdAt: item.createdAt
+    }))
+  };
+
+  sendJson(response, 200, exportPayload, {
+    "Content-Disposition": 'attachment; filename="naengteol-my-data.json"'
   });
 }
 
@@ -865,10 +1614,21 @@ async function handleDeleteAccount(request, response) {
   if (payload.confirmDelete !== true) {
     throw new HttpError(400, "회원 탈퇴 확인 체크가 필요합니다.");
   }
-  const password = String(payload.password || "");
   const userRecord = await db.findUserById(auth.user.id);
-  if (!userRecord || !password || !(await verifyPassword(password, userRecord.passwordHash))) {
-    throw new HttpError(401, "비밀번호가 올바르지 않습니다.");
+  if (!userRecord) {
+    throw new HttpError(404, "계정을 찾을 수 없습니다.");
+  }
+
+  if (userRecord.passwordHash) {
+    const password = String(payload.password || "");
+    if (!password || !(await verifyPassword(password, userRecord.passwordHash))) {
+      throw new HttpError(401, "비밀번호가 올바르지 않습니다.");
+    }
+  } else {
+    const confirmEmail = normalizeEmail(payload.confirmEmail || "");
+    if (!confirmEmail || confirmEmail !== normalizeEmail(userRecord.email)) {
+      throw new HttpError(401, "본인 확인을 위해 계정 이메일 주소를 정확히 입력해 주세요.");
+    }
   }
 
   const result = await db.deleteUserAccount(auth.user.id);
@@ -885,7 +1645,12 @@ async function handleDeleteAccount(request, response) {
     response,
     200,
     { ok: true, deleted: true },
-    { "Set-Cookie": clearSessionCookie(request, { cookieName: SESSION_COOKIE_NAME }) }
+    {
+      "Set-Cookie": [
+        clearSessionCookie(request, { cookieName: SESSION_COOKIE_NAME }),
+        clearOAuthCookie(OAUTH_PENDING_COOKIE_NAME, request)
+      ]
+    }
   );
 }
 
@@ -1245,12 +2010,14 @@ async function ensureAdminAccount() {
   await db.ensureAdminUser(record);
 }
 
-async function createUserSession(user, request) {
+async function createUserSession(user, request, { persistent = true } = {}) {
   const token = createSessionToken();
   const tokenHash = hashSessionToken(token);
   const csrfToken = createCsrfToken();
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString();
+  const isPersistent = persistent !== false;
+  const ttlMs = isPersistent ? SESSION_TTL_MS : TEMP_SESSION_TTL_MS;
+  const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
 
   const record = {
     id: randomUUID(),
@@ -1269,7 +2036,12 @@ async function createUserSession(user, request) {
 
   return {
     csrfToken,
-    cookie: serializeSessionCookie(token, request, { cookieName: SESSION_COOKIE_NAME, ttlMs: SESSION_TTL_MS })
+    persistent: isPersistent,
+    cookie: serializeSessionCookie(token, request, {
+      cookieName: SESSION_COOKIE_NAME,
+      ttlMs,
+      sessionOnly: !isPersistent
+    })
   };
 }
 
@@ -1305,13 +2077,22 @@ async function resolveIpBlock(request) {
   return context.ipBlock || null;
 }
 
-function publicUser(user) {
+function publicUser(user, linkedProviders = []) {
+  const consentSource = asObject(user.permissions?.consent);
   return {
     id: user.id,
     email: user.email,
     displayName: user.displayName,
     role: normalizeUserRole(user.role),
     status: normalizeUserStatus(user.status),
+    hasPassword: Boolean(user.passwordHash),
+    linkedProviders: Array.isArray(linkedProviders) ? linkedProviders : [],
+    consent: {
+      version: user.privacyConsentVersion || consentSource.version || null,
+      privacyConsentAt: user.privacyConsentAt || consentSource.privacyConsentAt || null,
+      ageConfirmedAt: user.ageConfirmedAt || consentSource.ageConfirmedAt || null,
+      signupProvider: user.signupProvider || consentSource.signupProvider || "email"
+    },
     createdAt: user.createdAt
   };
 }

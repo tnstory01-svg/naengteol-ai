@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="냉장고 털기" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
-    <link rel="stylesheet" href="styles.css?v=privacy-2" />
+    <link rel="stylesheet" href="styles.css?v=oauth-1" />
     <!-- 스플래시는 첫 화면이 그려지기 전에 결정해야 하므로 head에서 동기로 불러온다. -->
     <script src="splash.js?v=ux-1"></script>
   </head>
@@ -46,8 +46,11 @@
           </svg>
           <span>냉장고 털기</span>
         </a>
-        <!-- 로그인 상태를 보여 주는 버튼. 아래 "계정" 칸과 같은 로그인 화면으로 이어지고 같은 상태를 보인다(renderAuth). -->
-        <a id="accountButton" class="app-bar-action" href="./me.html?next=.%2F#login">로그인</a>
+        <!-- 게스트 모드 상태와 로그인·내 정보 버튼을 함께 보여 준다(renderAuth). -->
+        <div class="app-bar-account">
+          <span id="guestModeBadge" class="guest-mode-badge">게스트</span>
+          <a id="accountButton" class="app-bar-action" href="./me.html?next=.%2F#login">로그인</a>
+        </div>
       </div>
 
       <div class="hero reveal">
@@ -261,6 +264,8 @@
           <h2 id="pantryTitle">재료 DB</h2>
         </div>
 
+        <p id="pantryGuestNote" class="muted-copy pantry-guest-note">게스트로 둘러보는 중이에요. 재료를 저장할 때 로그인하거나 이 기기에 임시 저장할 수 있어요.</p>
+
         <form id="pantryForm" class="pantry-form">
           <label>
             재료명
@@ -313,7 +318,7 @@
         <p id="authLocalNotice" class="muted-copy" hidden>지금은 서버 저장이 꺼져 있어 계정과 기록이 이 브라우저에만 저장됩니다.</p>
 
         <div id="authEntry" class="account-link-panel">
-          <p class="muted-copy">재료 DB와 털기 기록 저장은 계정 로그인 후 사용할 수 있습니다.</p>
+          <p class="muted-copy">지금은 게스트로 둘러보는 중이에요. 로그인하면 저장 재료와 털기 기록이 계정에 보관됩니다.</p>
           <div class="button-row">
             <a class="primary-button link-button" href="./me.html#login" data-auth-link="login">로그인</a>
             <a class="secondary-button link-button" href="./me.html#register" data-auth-link="register">회원가입</a>
@@ -401,11 +406,11 @@
     </main>
 
     <footer class="site-footer">
-      <p>냉장고 털기(자취생의 모든것) · <a class="text-link" href="./privacy.html">개인정보 처리방침</a></p>
+      <p>냉장고 털기(자취생의 모든것) · <a class="text-link" href="./privacy.html">개인정보 처리방침</a> · <a class="text-link" href="./terms.html">이용약관</a></p>
     </footer>
 
     <script src="runtime-config.js"></script>
-    <script src="app.js?v=privacy-2" type="module"></script>
+    <script src="app.js?v=oauth-1" type="module"></script>
     <script type="module" src="./support-widget.js"></script>
   </body>
 </html>

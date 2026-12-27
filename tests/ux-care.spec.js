@@ -18,6 +18,8 @@ test("care: found menus and the chosen one are still there after visiting anothe
   await page.locator("#recommendForm button[type=submit]").click();
   const card = page.locator("#recipes .recipe-card").first();
   await card.locator(".choose-recipe").click();
+  await expect(page.locator("#authModal")).toBeVisible();
+  await page.locator("#authModalGuestContinue").click();
   await expect(card.locator(".selection-status")).toContainText("선택 완료");
   const chosen = await card.locator("h3").innerText();
 
@@ -59,15 +61,18 @@ test("look ahead: soon-expiring items are raised first and a shelf life is offer
   await page.locator("#pantryName").fill("두부");
   await page.locator("#pantryExpiresAt").fill(await localDate(page, 1));
   await page.locator("#pantryForm button[type=submit]").click();
+  await expect(page.locator("#authModal")).toBeVisible();
+  await page.locator("#authModalGuestContinue").click();
   await expect(page.locator("#pantryList .tag.due")).toHaveText("내일까지");
   await expect(page.locator("#expiringHint")).toContainText("두부(내일까지)");
   await page.locator("#expiringHint [data-add-expiring]").click();
   await expect(page.locator("#ingredientsText")).toHaveValue("두부");
   await expect(page.locator("#expiringHint")).toContainText("담겨 있어요");
 
-  // 기한 없이 저장하면 공공 소비기한 정보로 권장 기한을 한 번에 넣게 제안한다.
+  // 기한 없이 저장하면 공공 소비기한 정보로 권장 기한을 한 번에 넣게 제안한다(같은 세션 두 번째 저장은 모달을 다시 띄우지 않음).
   await page.locator("#pantryName").fill("계란");
   await page.locator("#pantryForm button[type=submit]").click();
+  await expect(page.locator("#authModal")).toBeHidden();
   const offer = page.locator("#pantryStatus .undo-button");
   await expect(offer).toHaveText("넣기");
   await offer.click();
@@ -94,6 +99,8 @@ test("common sense: an expired item is flagged and never auto-picked; a taken em
   await page.locator("#pantryName").fill("우유");
   await page.locator("#pantryExpiresAt").fill(await localDate(page, -1));
   await page.locator("#pantryForm button[type=submit]").click();
+  await expect(page.locator("#authModal")).toBeVisible();
+  await page.locator("#authModalGuestContinue").click();
   await expect(page.locator("#pantryStatus")).toContainText("이미 지났어요");
   await expect(page.locator("#pantryList .tag.due")).toHaveText("기한 지남");
   await page.reload();
@@ -151,39 +158,47 @@ test("connected login: the top-right button and the bottom account panel open th
   const password = "BrowserContract!234";
   await page.goto("/");
   const top = page.locator("#accountButton");
-  // 로그아웃 상태: 위 버튼과 아래 계정 칸이 같은 로그인 화면(돌아오기 포함)을 가리킨다.
+  // 로그아웃 상태: 게스트 배지가 보이고, 위 버튼과 아래 계정 칸이 같은 로그인 주소를 폴백으로 가리킨다.
+  await expect(page.locator("#guestModeBadge")).toBeVisible();
   await expect(top).toHaveText("로그인");
   const loginHref = await top.getAttribute("href");
   expect(loginHref).toMatch(/me\.html\?next=.+#login$/);
   await expect(page.locator('#authEntry [data-auth-link="login"]')).toHaveAttribute("href", loginHref);
 
-  // 아래 계정 칸에서 가입하면 홈으로 돌아오고, 위 버튼에 이름이 보인다.
+  // 아래 계정 칸에서 회원가입을 누르면 홈을 벗어나지 않고 모달이 열리고, 가입 후 위 버튼에 이름이 보인다.
   await page.locator('#authEntry [data-auth-link="register"]').click();
-  await expect(page).toHaveURL(/me\.html\?next=.+#register$/);
-  await expect(page.locator("#returnLink")).toBeVisible();
-  await page.locator("#registerEmail").fill(email);
-  await page.locator("#registerDisplayName").fill("연결 검증");
-  await page.locator("#registerPassword").fill(password);
-  await page.locator("#registerAgeConsent").check();
-  await page.locator("#registerPrivacyConsent").check();
-  await page.locator("#registerForm button[type=submit]").click();
   await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
+  await expect(page.locator("#authModal")).toBeVisible();
+  await expect(page.locator("#authModalRegisterForm")).toBeVisible();
+  await page.locator("#authModalRegisterEmail").fill(email);
+  await page.locator("#authModalRegisterDisplayName").fill("연결 검증");
+  await page.locator("#authModalRegisterPassword").fill(password);
+  await page.locator("#authModalAgeConsent").check();
+  await page.locator("#authModalPrivacyConsent").check();
+  await page.locator("#authModalRegisterForm button[type=submit]").click();
+  await expect(page.locator("#authModal")).toBeHidden();
+  await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
+  await expect(page.locator("#guestModeBadge")).toBeHidden();
   await expect(top).toHaveText("연결 검증");
   await expect(page.locator("#accountEmail")).toHaveText(email);
 
-  // 아래 칸에서 로그아웃하면 위 버튼도 함께 "로그인"으로 바뀐다.
+  // 아래 칸에서 로그아웃하면 위 버튼도 함께 "로그인"과 게스트 배지로 돌아온다.
   await page.locator("#logoutButton").click();
   await expect(top).toHaveText("로그인");
+  await expect(page.locator("#guestModeBadge")).toBeVisible();
   await expect(page.locator("#authEntry")).toBeVisible();
 
-  // 위 버튼으로 로그인해도 같은 화면을 거쳐 홈으로 돌아온다.
+  // 위 버튼으로 로그인해도 페이지 이동 없이 모달에서 완료된다.
   await top.click();
-  await expect(page).toHaveURL(/me\.html\?next=.+#login$/);
-  await expect(page.locator("#loginForm")).toBeVisible();
-  await page.locator("#loginEmail").fill(email);
-  await page.locator("#loginPassword").fill(password);
-  await page.locator("#loginForm button[type=submit]").click();
   await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
+  await expect(page.locator("#authModal")).toBeVisible();
+  await expect(page.locator("#authModalLoginForm")).toBeVisible();
+  await page.locator("#authModalLoginEmail").fill(email);
+  await page.locator("#authModalLoginPassword").fill(password);
+  await page.locator("#authModalLoginForm button[type=submit]").click();
+  await expect(page.locator("#authModal")).toBeHidden();
+  await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
+  await expect(page.locator("#guestModeBadge")).toBeHidden();
   await expect(top).toHaveText("연결 검증");
   await expect(page.locator("#sessionPanel")).toBeVisible();
 });

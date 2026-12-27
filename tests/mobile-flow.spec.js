@@ -43,6 +43,8 @@ test("same-origin guest data and menu selection survive registration and a new l
   await page.locator("#pantryName").fill("계란");
   await page.locator("#pantryQuantity").fill("2개");
   await page.locator("#pantryForm button[type=submit]").click();
+  await expect(page.locator("#authModal")).toBeVisible();
+  await page.locator("#authModalGuestContinue").click();
   await expect(page.locator("#pantryList")).toContainText("계란");
   await page.locator("#ingredientsText").fill("계란, 김치, 밥");
   const recommended = page.waitForResponse((response) => response.url().endsWith("/api/recommend") && response.request().method() === "POST");
@@ -50,6 +52,7 @@ test("same-origin guest data and menu selection survive registration and a new l
   expect((await (await recommended).json()).meta.source).toBe("fallback");
   await expect(page.locator("#recipes .choose-recipe")).toHaveCount(3);
   await page.locator("#recipes .choose-recipe").first().click();
+  await expect(page.locator("#authModal")).toBeHidden();
   await expect(page.locator("#recipes .selection-status").first()).toContainText("선택 완료");
 
   await page.goto("/me.html#register");

@@ -3,6 +3,7 @@
  * URL `?id=` 파라미터로 카탈로그 항목을 조회해 보관·안전 정보, 1인분 레시피 3종, 근거 출처를 렌더링한다.
  */
 import { CATALOG_REVIEWED_AT, FOOD_CATALOG_SOURCES, OPTIONAL_INGREDIENT_NOTE, findCatalogItem, findCuisine } from "./food-catalog.js";
+import { initPageGuestBar } from "./shared/auth-modal.js";
 import { escapeHtml, escapeAttr } from "./shared/ui-utils.js";
 
 const root = document.querySelector("#ingredientDetail");
@@ -17,6 +18,7 @@ else {
   renderItem(item);
   focusTargetRecipe();
 }
+initPageGuestBar();
 
 /**
  * 요청한 `?id=`에 해당하는 재료가 없을 때 XSS에 안전한 고정 안내 카드를 표시한다.

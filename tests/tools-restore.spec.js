@@ -84,12 +84,16 @@ test("logged-in home renders menu-selection history without errors", async ({ pa
   await page.locator("#demoButton").click();
   await page.locator("#recommendForm button[type=submit]").click();
   await page.locator("#recipes button", { hasText: "할래요" }).first().click();
+  await expect(page.locator("#authModal")).toBeVisible();
+  await page.locator("#authModalGuestContinue").click();
   await expect(page.locator("#message")).toContainText("저장");
 
   await page.goto("/me.html#register");
   await page.locator("#registerEmail").fill(`history-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`);
   await page.locator("#registerDisplayName").fill("기록 확인");
   await page.locator("#registerPassword").fill("abcd123456");
+  await page.locator("#registerAgeConsent").check();
+  await page.locator("#registerPrivacyConsent").check();
   await page.locator("#registerForm button[type=submit]").click();
   await expect(page.locator("#sessionSummary")).toBeVisible();
   await expect(page.locator("#mergeSteps")).toContainText("선택한 메뉴 기록");

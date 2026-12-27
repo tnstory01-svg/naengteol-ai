@@ -65,6 +65,8 @@ test("existing accounts explicitly import guest data and see it immediately", as
   await page.goto("/");
   await page.locator("#pantryName").fill("두부");
   await page.locator("#pantryForm button[type=submit]").click();
+  await expect(page.locator("#authModal")).toBeVisible();
+  await page.locator("#authModalGuestContinue").click();
   await expect(page.locator("#pantryList")).toContainText("두부");
   await page.locator("#ingredientsText").fill("두부, 김치, 밥");
   await page.locator("#recommendForm button[type=submit]").click();
@@ -166,6 +168,8 @@ test.describe("request recovery", () => {
       }
     });
     await card.locator(".choose-recipe").click();
+    await expect(page.locator("#authModal")).toBeVisible();
+    await page.locator("#authModalGuestContinue").click();
     await expect(card.locator(".selection-status")).toHaveClass(/error/);
     await card.locator(".choose-recipe").click();
     await expect(card.locator(".selection-status")).toContainText("선택 완료");

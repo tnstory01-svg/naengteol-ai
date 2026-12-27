@@ -5,6 +5,7 @@ import {
   clearAllLocalData,
   createLocalPantryItem,
   deleteLocalPantryItem,
+  exportLocalAccountData,
   getLocalSession,
   listLocalHistory,
   listLocalPantry,
@@ -93,6 +94,9 @@ describe("browser local-only account and storage module", () => {
     assert.equal(registered.authenticated, true);
     assert.equal(registered.user.email, "user@example.com");
     assert.equal(registered.user.displayName, "로컬 테스터");
+    assert.equal(registered.user.consent.version, "2026-12-27");
+    assert.ok(registered.user.consent.privacyConsentAt);
+    assert.ok(registered.user.consent.ageConfirmedAt);
     assert.equal(registered.merge, null);
 
     const rawUsers = store.get(LOCAL_AUTH_KEYS.users) || "";
@@ -129,8 +133,29 @@ describe("browser local-only account and storage module", () => {
       password: "FridgeUser2026"
     });
     assert.equal(loggedIn.authenticated, true);
+    assert.equal(loggedIn.keepLoggedIn, true);
     assert.equal(loggedIn.user.displayName, "냉털 유저");
+    assert.equal(store.has(LOCAL_AUTH_KEYS.session), true, "persistent login stores session in localStorage");
+    assert.equal(sessionStore.has(LOCAL_AUTH_KEYS.session), false);
     assert.equal(getLocalSession().authenticated, true);
+    assert.equal(getLocalSession().keepLoggedIn, true);
+
+    // 로그인 유지 해제(keepLoggedIn: false) 시 sessionStorage에만 보관되고 localStorage에서 제거된다.
+    const tempLoggedIn = await loginLocalAccount({
+      email: "fridge@example.com",
+      password: "FridgeUser2026",
+      keepLoggedIn: false
+    });
+    assert.equal(tempLoggedIn.keepLoggedIn, false);
+    assert.equal(store.has(LOCAL_AUTH_KEYS.session), false);
+    assert.equal(sessionStore.has(LOCAL_AUTH_KEYS.session), true);
+    assert.equal(getLocalSession().authenticated, true);
+    assert.equal(getLocalSession().keepLoggedIn, false);
+
+    logoutLocalAccount();
+    assert.equal(store.has(LOCAL_AUTH_KEYS.session), false);
+    assert.equal(sessionStore.has(LOCAL_AUTH_KEYS.session), false);
+    assert.equal(getLocalSession().authenticated, false);
   });
 
   test("merges guest pantry and menu selections automatically on register and explicitly on login", async () => {
@@ -190,6 +215,12 @@ describe("browser local-only account and storage module", () => {
     assert.equal(listLocalPantry(user.id).items.length, 0);
 
     createLocalPantryItem(user.id, { name: "김치" });
+    const exported = exportLocalAccountData(user.id);
+    assert.equal(exported.storageMode, "browser-local");
+    assert.equal(exported.user.email, "pantry@example.com");
+    assert.equal(exported.pantryItems.length, 1);
+    assert.equal(JSON.stringify(exported).includes("passwordHash"), false);
+
     globalThis.localStorage.setItem("naengteol:notes", "[]");
     globalThis.sessionStorage.setItem("naengteol:support-chat", "[]");
     globalThis.localStorage.setItem("unrelated:key", "keep");

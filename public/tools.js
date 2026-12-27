@@ -19,6 +19,7 @@
 // - Care about Users: 쓰던 새 메모는 저장 버튼을 누르지 않아도 이 브라우저에 임시로 남겨, 탭·화면을 옮겨도 이어 쓴다.
 
 import { SHOPPING_CATEGORIES, createShoppingLinks } from "./shopping-catalog.js";
+import { initPageGuestBar } from "./shared/auth-modal.js";
 import { SHOPPING_LIST_KEY } from "./shared/shopping-list.js";
 import { initChatPanel, initSupportWidget } from "./support-chat.js";
 import { escapeHtml, escapeAttr, formatDateTime, normalizeText, freshKey, readLocalJson, showUndoMessage, writeLocalJson } from "./shared/ui-utils.js";
@@ -60,6 +61,7 @@ initChatPanel({
   promptButtons: [...document.querySelectorAll("[data-chat-prompt]")]
 });
 initSupportWidget();
+initPageGuestBar();
 
 /* ───────────── 탭 ───────────── */
 
