@@ -298,4 +298,106 @@ describe("self-service account deletion, 72h breach response, and security harde
     });
     assert.equal(throttled.response.status, 429);
   });
+
+  test("IDOR/BOLA and Admin RBAC: cross-user pantry/shortcut mutations are blocked (404) and non-admins get 403 on admin APIs", async () => {
+    const regA = await request("/api/auth/register", {
+      method: "POST",
+      headers: { "x-forwarded-for": "198.51.100.210" },
+      body: JSON.stringify({
+        email: "idor-owner-a@example.com",
+        displayName: "소유자A",
+        password: "OwnerAPassword123",
+        ageConfirmed: true,
+        privacyConsent: true
+      })
+    });
+    assert.equal(regA.response.status, 201);
+    const cookieA = sessionCookieFrom(regA.response);
+    const csrfA = regA.body.csrfToken;
+    const userAId = regA.body.user.id;
+
+    const regB = await request("/api/auth/register", {
+      method: "POST",
+      headers: { "x-forwarded-for": "198.51.100.211" },
+      body: JSON.stringify({
+        email: "idor-attacker-b@example.com",
+        displayName: "타인B",
+        password: "OtherBPassword123",
+        ageConfirmed: true,
+        privacyConsent: true
+      })
+    });
+    assert.equal(regB.response.status, 201);
+    const cookieB = sessionCookieFrom(regB.response);
+    const csrfB = regB.body.csrfToken;
+
+    // A가 재료와 바로가기를 생성
+    const createdPantry = await request("/api/pantry", {
+      method: "POST",
+      headers: { cookie: cookieA, "x-csrf-token": csrfA, "x-forwarded-for": "198.51.100.210" },
+      body: JSON.stringify({ name: "A의 연두부", quantity: "1모" })
+    });
+    assert.equal(createdPantry.response.status, 201);
+    const pantryIdA = createdPantry.body.item.id;
+
+    const createdShortcut = await request("/api/shortcuts", {
+      method: "POST",
+      headers: { cookie: cookieA, "x-csrf-token": csrfA, "x-forwarded-for": "198.51.100.210" },
+      body: JSON.stringify({ shortcutId: "sc-owner-a-1", shortcutSnapshot: { label: "A 바로가기" } })
+    });
+    assert.equal(createdShortcut.response.status, 201);
+
+    // B가 A의 리소스 ID로 조회/수정/삭제 시도 -> 모두 차단되어야 함
+    const bList = await request("/api/pantry", {
+      headers: { cookie: cookieB, "x-forwarded-for": "198.51.100.211" }
+    });
+    assert.equal(bList.response.status, 200);
+    assert.equal(bList.body.items.length, 0);
+
+    const bPatch = await request(`/api/pantry/${encodeURIComponent(pantryIdA)}`, {
+      method: "PATCH",
+      headers: { cookie: cookieB, "x-csrf-token": csrfB, "x-forwarded-for": "198.51.100.211" },
+      body: JSON.stringify({ name: "변조된 이름" })
+    });
+    assert.equal(bPatch.response.status, 404);
+
+    const bDeletePantry = await request(`/api/pantry/${encodeURIComponent(pantryIdA)}`, {
+      method: "DELETE",
+      headers: { cookie: cookieB, "x-csrf-token": csrfB, "x-forwarded-for": "198.51.100.211" }
+    });
+    assert.equal(bDeletePantry.response.status, 404);
+
+    const bDeleteShortcut = await request("/api/shortcuts/sc-owner-a-1", {
+      method: "DELETE",
+      headers: { cookie: cookieB, "x-csrf-token": csrfB, "x-forwarded-for": "198.51.100.211" }
+    });
+    assert.equal(bDeleteShortcut.response.status, 404);
+
+    // A의 데이터는 손상 없이 유지되어야 함
+    const aListAfter = await request("/api/pantry", {
+      headers: { cookie: cookieA, "x-forwarded-for": "198.51.100.210" }
+    });
+    assert.equal(aListAfter.body.items.length, 1);
+    assert.equal(aListAfter.body.items[0].name, "A의 연두부");
+
+    // 일반 사용자 B의 관리자 API 접근은 모두 403 차단
+    const adminOverview = await request("/api/admin/overview", {
+      headers: { cookie: cookieB, "x-forwarded-for": "198.51.100.211" }
+    });
+    assert.equal(adminOverview.response.status, 403);
+
+    const adminPatchUser = await request(`/api/admin/users/${encodeURIComponent(userAId)}`, {
+      method: "PATCH",
+      headers: { cookie: cookieB, "x-csrf-token": csrfB, "x-forwarded-for": "198.51.100.211" },
+      body: JSON.stringify({ role: "admin" })
+    });
+    assert.equal(adminPatchUser.response.status, 403);
+
+    const adminCreateBreach = await request("/api/admin/breaches", {
+      method: "POST",
+      headers: { cookie: cookieB, "x-csrf-token": csrfB, "x-forwarded-for": "198.51.100.211" },
+      body: JSON.stringify({ title: "무단 등록", leakedItems: "테스트", summary: "차단 대상" })
+    });
+    assert.equal(adminCreateBreach.response.status, 403);
+  });
 });

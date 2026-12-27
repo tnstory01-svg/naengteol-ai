@@ -317,7 +317,7 @@ export function renderSourceLinks(refs) {
     .map((ref) => {
       const source = FOOD_CATALOG_SOURCES[ref] || PUBLIC_RECIPE_SOURCES[ref];
       return source
-        ? `<a href="${escapeAttr(source.url)}" target="_blank" rel="noreferrer">${escapeHtml(source.label)}</a>`
+        ? `<a href="${escapeAttr(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.label)}</a>`
         : "";
     })
     .filter(Boolean)

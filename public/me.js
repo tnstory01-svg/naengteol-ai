@@ -221,12 +221,27 @@ function renderSocialEntry() {
   const isResetOrForgot =
     !forgotPasswordForm?.classList.contains("hidden") ||
     !resetPasswordForm?.classList.contains("hidden");
-  const shouldShow = !state.authenticated && !state.localMode && !state.pendingOAuth && !isResetOrForgot;
+  const shouldShow = !state.authenticated && !state.pendingOAuth && !isResetOrForgot;
   renderSocialProviderButtons(
     socialAuthList,
     socialAuthSection,
-    shouldShow ? state.socialProviders : [],
-    { nextPath: returnUrl ? new URL(returnUrl).pathname + new URL(returnUrl).search : "/" }
+    state.socialProviders,
+    {
+      nextPath: returnUrl ? new URL(returnUrl).pathname + new URL(returnUrl).search : "/",
+      visible: shouldShow,
+      showUnconfigured: true,
+      localMode: state.localMode,
+      onUnconfiguredClick: (_id, meta) => {
+        setStatus(
+          state.localMode
+            ? `${meta.name} 간편로그인은 서버 저장이 연결된 환경에서만 이용할 수 있어요. 아래 이메일 로그인이나 게스트 둘러보기를 이용해 주세요.`
+            : `${meta.name} 간편로그인 연동 키가 아직 설정되지 않았어요. 아래 이메일 로그인이나 게스트 둘러보기를 이용해 주세요.`,
+          false
+        );
+        const focusInput = !registerForm.classList.contains("hidden") ? $("#registerEmail") : $("#loginEmail");
+        focusInput?.focus();
+      }
+    }
   );
 }
 

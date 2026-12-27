@@ -14,6 +14,7 @@
  */
 
 import { createDatabase } from "../lib/db-factory.js";
+import { sanitizeErrorMessage } from "../lib/shared.js";
 import { MFDS_RECIPES_SEED, parseMfdsApiPayload, normalizeMfdsRecipeRow } from "../lib/public-data/mfds-recipes-seed.js";
 
 /**
@@ -153,7 +154,10 @@ if (isMainModule) {
       console.log(`[sync-public-recipes] 완료! (총 ${result.synced}건 동기화됨)`);
       process.exit(0);
     } catch (err) {
-      console.error("[sync-public-recipes] 치명적 오류 발생:", err);
+      console.error(
+        "[sync-public-recipes] 치명적 오류 발생:",
+        sanitizeErrorMessage(err, [process.env.MFDS_API_KEY, process.env.SUPABASE_SERVICE_ROLE_KEY])
+      );
       process.exit(1);
     }
   })();

@@ -6,14 +6,16 @@ ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3000
 
-COPY package.json ./
-COPY server.js ./
-COPY api ./api
-COPY lib ./lib
-COPY public ./public
-COPY supabase ./supabase
-COPY docs ./docs
-COPY README.md ./
+COPY --chown=node:node package.json ./
+COPY --chown=node:node server.js ./
+COPY --chown=node:node api ./api
+COPY --chown=node:node lib ./lib
+COPY --chown=node:node public ./public
+COPY --chown=node:node supabase ./supabase
+COPY --chown=node:node docs ./docs
+COPY --chown=node:node README.md ./
+
+USER node
 
 EXPOSE 3000
 

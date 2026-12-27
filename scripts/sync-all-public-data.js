@@ -19,6 +19,7 @@
  */
 
 import { createDatabase } from "../lib/db-factory.js";
+import { sanitizeErrorMessage } from "../lib/shared.js";
 import { syncPublicRecipes } from "./sync-public-recipes.js";
 import { syncIngredientPrices } from "./sync-ingredient-prices.js";
 import { syncIngredientNutrition } from "./sync-ingredient-nutrition.js";
@@ -66,6 +67,14 @@ export async function syncAllPublicData({
   let cleanedSessions = 0;
   let cleanedExposures = 0;
 
+  const secretValues = [
+    env.MFDS_API_KEY,
+    env.KAMIS_API_KEY,
+    env.KAMIS_CERT_ID,
+    env.DATA_GO_KR_API_KEY,
+    env.SUPABASE_SERVICE_ROLE_KEY
+  ];
+
   // 1. 식약처 조리식품 레시피 동기화
   try {
     logger.info?.("\n[1/5] 식약처 조리식품 레시피 동기화 중...");
@@ -73,7 +82,7 @@ export async function syncAllPublicData({
     syncedRecipes = recipeResult?.synced || 0;
     logger.info?.(`[1/5] 레시피 동기화 완료: ${syncedRecipes}건`);
   } catch (err) {
-    logger.error?.(`[1/5] 레시피 동기화 실패: ${err.message}`);
+    logger.error?.(`[1/5] 레시피 동기화 실패: ${sanitizeErrorMessage(err, secretValues)}`);
   }
 
   // 2. KAMIS 농수축산물 소매 물가 동기화
@@ -83,7 +92,7 @@ export async function syncAllPublicData({
     syncedPrices = priceResult?.synced || 0;
     logger.info?.(`[2/5] 물가 동기화 완료: ${syncedPrices}건`);
   } catch (err) {
-    logger.error?.(`[2/5] 물가 동기화 실패: ${err.message}`);
+    logger.error?.(`[2/5] 물가 동기화 실패: ${sanitizeErrorMessage(err, secretValues)}`);
   }
 
   // 3. 식약처 영양성분 및 소비기한 동기화
@@ -93,7 +102,7 @@ export async function syncAllPublicData({
     syncedNutrition = nutritionResult?.synced || 0;
     logger.info?.(`[3/5] 영양성분 동기화 완료: ${syncedNutrition}건`);
   } catch (err) {
-    logger.error?.(`[3/5] 영양성분 동기화 실패: ${err.message}`);
+    logger.error?.(`[3/5] 영양성분 동기화 실패: ${sanitizeErrorMessage(err, secretValues)}`);
   }
 
   // 4. 만료된 세션 정리 (cleanupExpiredSessions)
@@ -107,7 +116,7 @@ export async function syncAllPublicData({
       logger.info?.("[4/5] db 인스턴스에 cleanupExpiredSessions 메서드가 없습니다.");
     }
   } catch (err) {
-    logger.error?.(`[4/5] 만료 세션 정리 실패: ${err.message}`);
+    logger.error?.(`[4/5] 만료 세션 정리 실패: ${sanitizeErrorMessage(err, secretValues)}`);
   }
 
   // 5. 30일 경과 미선택 추천 로그 및 익스포저 정리
@@ -125,7 +134,7 @@ export async function syncAllPublicData({
       }
     }
   } catch (err) {
-    logger.error?.(`[5/5] 미선택 추천 로그 정리 실패: ${err.message}`);
+    logger.error?.(`[5/5] 미선택 추천 로그 정리 실패: ${sanitizeErrorMessage(err, secretValues)}`);
   }
 
   logger.info?.("\n==================================================");
@@ -173,7 +182,16 @@ if (isMainModule) {
       console.log("[sync-all-public-data] 실행 성공:", JSON.stringify(result, null, 2));
       process.exit(0);
     } catch (err) {
-      console.error("[sync-all-public-data] 치명적 오류 발생:", err);
+      console.error(
+        "[sync-all-public-data] 치명적 오류 발생:",
+        sanitizeErrorMessage(err, [
+          process.env.MFDS_API_KEY,
+          process.env.KAMIS_API_KEY,
+          process.env.KAMIS_CERT_ID,
+          process.env.DATA_GO_KR_API_KEY,
+          process.env.SUPABASE_SERVICE_ROLE_KEY
+        ])
+      );
       process.exit(1);
     }
   })();

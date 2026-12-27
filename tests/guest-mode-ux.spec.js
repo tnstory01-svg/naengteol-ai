@@ -221,17 +221,30 @@ test("modal stays within 360px mobile viewport with 44px touch targets and switc
   await expect(page.locator("#authModalStatus")).toContainText("이미 가입된 이메일");
 });
 
-test("social login buttons stay hidden when unconfigured and render cleanly on 360px when configured", async ({ page }) => {
+test("social login appears first above email login in Google/Naver/Kakao order for both unconfigured and configured states", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
 
-  // 미설정 환경: 고장난 소셜 버튼이 노출되지 않는다.
+  // 1. 키 미설정 상태에서도 간편로그인 영역이 이메일 로그인 폼 위에 Google·네이버·카카오 순으로 표시된다.
   await page.goto("/");
   await page.locator("#accountButton").click();
   await expect(page.locator("#authModal")).toBeVisible();
-  await expect(page.locator("#authModalSocialSection")).toBeHidden();
+  await expect(page.locator("#authModalSocialSection")).toBeVisible();
+  await expect(page.locator("#authModalSocialList .social-auth-btn")).toHaveCount(3);
+  const modalOrder = await page.locator("#authModalSocialList .social-auth-btn").evaluateAll((els) =>
+    els.map((el) => el.dataset.socialProvider)
+  );
+  expect(modalOrder).toEqual(["google", "naver", "kakao"]);
+
+  const modalSocialBox = await page.locator("#authModalSocialSection").boundingBox();
+  const modalLoginBox = await page.locator("#authModalLoginForm").boundingBox();
+  expect(modalSocialBox.y + modalSocialBox.height).toBeLessThanOrEqual(modalLoginBox.y + 4);
+
+  // 미설정 버튼 클릭 시 페이지 이탈 없이 친절한 안내를 표시한다.
+  await page.locator('#authModalSocialList [data-social-provider="google"]').click();
+  await expect(page.locator("#authModalStatus")).toContainText("연동 키가 아직 설정되지 않았어요");
   await page.locator("#authModal [data-auth-modal-close]").click();
 
-  // Google·카카오·네이버가 설정된 응답을 시뮬레이션: 모달과 /me.html 모두 44px 이상·가로 넘침 없이 노출된다.
+  // 2. Google·네이버·카카오가 설정된 응답을 시뮬레이션: 실제 OAuth 링크(<a>)로 활성화되며 44px 이상·가로 넘침 없이 노출된다.
   await page.route("**/api/auth/providers", (route) =>
     route.fulfill({
       status: 200,
@@ -239,8 +252,8 @@ test("social login buttons stay hidden when unconfigured and render cleanly on 3
       body: JSON.stringify({
         providers: [
           { id: "google", label: "Google", country: "미국 등", overseasTransfer: true },
-          { id: "kakao", label: "카카오", country: "대한민국", overseasTransfer: false },
-          { id: "naver", label: "네이버", country: "대한민국", overseasTransfer: false }
+          { id: "naver", label: "네이버", country: "대한민국", overseasTransfer: false },
+          { id: "kakao", label: "카카오", country: "대한민국", overseasTransfer: false }
         ],
         storageMode: "server",
         privacyPolicyVersion: "2026-12-27"
@@ -252,8 +265,9 @@ test("social login buttons stay hidden when unconfigured and render cleanly on 3
   await page.locator("#accountButton").click();
   await expect(page.locator("#authModalSocialSection")).toBeVisible();
   await expect(page.locator("#authModalSocialList .social-auth-btn")).toHaveCount(3);
-  for (const provider of ["google", "kakao", "naver"]) {
+  for (const provider of ["google", "naver", "kakao"]) {
     const btn = page.locator(`#authModalSocialList [data-social-provider="${provider}"]`);
+    await expect(btn).toHaveAttribute("data-social-configured", "true");
     const box = await btn.boundingBox();
     expect(box.height, `${provider} button height`).toBeGreaterThanOrEqual(44);
   }
@@ -263,9 +277,13 @@ test("social login buttons stay hidden when unconfigured and render cleanly on 3
   }));
   expect(layout.content).toBeLessThanOrEqual(layout.viewport);
 
+  // 3. /me.html에서도 간편로그인이 이메일 로그인 폼 위에 먼저 표시된다.
   await page.goto("/me.html");
   await expect(page.locator("#socialAuthSection")).toBeVisible();
   await expect(page.locator("#socialAuthList .social-auth-btn")).toHaveCount(3);
+  const meSocialBox = await page.locator("#socialAuthSection").boundingBox();
+  const meLoginBox = await page.locator("#loginForm").boundingBox();
+  expect(meSocialBox.y + meSocialBox.height).toBeLessThanOrEqual(meLoginBox.y + 4);
 });
 
 test("me page renders first-time OAuth consent screen and adapts self-delete form for social-only accounts", async ({ page }) => {

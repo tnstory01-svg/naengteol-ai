@@ -1,0 +1,51 @@
+name: Security & Regression CI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  security-and-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Check dependency vulnerabilities (high/critical)
+        run: npm audit --audit-level=high
+
+      - name: Run core contract tests
+        run: npm test
+
+      - name: Run PostgreSQL RLS and RPC security tests
+        run: npm run test:sql
+
+      - name: Run PWA contract tests
+        run: npm run test:pwa
+
+      - name: Run API, Auth, OAuth, Password Reset, PIPA, and Security Hardening tests
+        run: >-
+          node --test
+          tests/api-contract.test.js
+          tests/chatbot-harness.test.js
+          tests/security-hardening.test.js
+          tests/local-account.test.js
+          tests/privacy-compliance.test.js
+          tests/self-delete-and-breach.test.js
+          tests/oauth-social-login.test.js
+          tests/password-reset.test.js

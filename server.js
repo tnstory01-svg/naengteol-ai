@@ -73,7 +73,7 @@ import {
 import { createPublicRecipeStore } from "./lib/public-data/recipe-store.js";
 import { createIngredientPriceStore } from "./lib/public-data/price-store.js";
 import { createIngredientNutritionStore } from "./lib/public-data/nutrition-store.js";
-import { asObject, clampInt, normalizeShortText, trimTrailingSlash } from "./lib/shared.js";
+import { asObject, clampInt, normalizeShortText, sanitizeErrorMessage, trimTrailingSlash } from "./lib/shared.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -232,6 +232,12 @@ export async function handleRequest(request, response) {
 
     if (url.pathname.startsWith("/api/auth/") && request.method !== "GET") {
       if (!rateLimiter.enforce(request, response, "auth", 10, 60_000)) {
+        return;
+      }
+    }
+
+    if (request.method === "GET" && /^\/api\/auth\/oauth\/[^/]+\/(?:start|callback)$/.test(url.pathname)) {
+      if (!rateLimiter.enforce(request, response, "oauth-get", 20, 60_000)) {
         return;
       }
     }
@@ -1907,8 +1913,8 @@ async function handleRecommend(request, response, { dbUnavailable = false } = {}
       recommendation = null;
     }
   } catch (error) {
-    warning = error.message;
-    console.warn("Groq recommendation failed. Using fallback.", error.message);
+    warning = "AI 추천 호출에 일시적인 오류가 있어 검토된 기본 레시피를 사용했습니다.";
+    console.warn("Groq recommendation failed. Using fallback.", sanitizeErrorMessage(error, [process.env.GROQ_API_KEY]));
   }
   // 메모리 TTL 캐시에서 공공 레시피·식재료 시세·영양·소비기한 목록을 병렬 조회해 폴백·원가 계산·우선 소진 재료 랭킹에 함께 공급한다.
   const [publicRecipes, ingredientPrices, ingredientNutrition] = await Promise.all([

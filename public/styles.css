@@ -3367,14 +3367,21 @@ dialog.auth-modal[open] {
 .social-auth-section {
   display: grid;
   gap: 10px;
-  margin-top: 8px;
+  margin: 0 0 6px;
+}
+
+.social-auth-heading {
+  margin: 0;
+  color: var(--body);
+  font-size: 0.88rem;
+  font-weight: 800;
 }
 
 .social-auth-divider {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0;
+  margin: 4px 0 2px;
   color: var(--muted);
   font-size: 0.82rem;
   font-weight: 700;
@@ -3396,10 +3403,10 @@ dialog.auth-modal[open] {
 .social-auth-btn {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 10px;
   width: 100%;
-  min-height: 44px;
+  min-height: 46px;
   padding: 10px 16px;
   border: 1.5px solid var(--line-strong);
   border-radius: var(--radius-pill);
@@ -3420,9 +3427,32 @@ dialog.auth-modal[open] {
   transform: scale(0.96);
 }
 
+.social-auth-btn.is-unconfigured {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  background: var(--surface-soft);
+  color: var(--body);
+}
+
+.social-btn-label {
+  flex: 1 1 auto;
+  text-align: left;
+}
+
+.social-state-tag {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-strong);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
 .social-badge {
   display: inline-grid;
   place-items: center;
+  flex: 0 0 auto;
   width: 24px;
   height: 24px;
   border-radius: 50%;

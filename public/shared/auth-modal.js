@@ -60,43 +60,86 @@ export function isPlainClick(event) {
   );
 }
 
+export const SOCIAL_PROVIDER_ORDER = Object.freeze(["google", "naver", "kakao"]);
+
 const SOCIAL_PROVIDER_META = Object.freeze({
-  google: Object.freeze({ label: "Google로 계속하기", badge: "G" }),
-  kakao: Object.freeze({ label: "카카오로 계속하기", badge: "K" }),
-  naver: Object.freeze({ label: "네이버로 계속하기", badge: "N" })
+  google: Object.freeze({ name: "Google", label: "Google로 계속하기", badge: "G" }),
+  naver: Object.freeze({ name: "네이버", label: "네이버로 계속하기", badge: "N" }),
+  kakao: Object.freeze({ name: "카카오", label: "카카오로 계속하기", badge: "K" })
 });
 
 /**
- * 설정된 간편로그인 제공자 목록으로 버튼 목록을 렌더링한다.
- * 미설정 상태(빈 배열)에서는 영역을 숨겨 눌러도 실패하는 버튼을 만들지 않는다.
+ * 간편로그인(Google·네이버·카카오) 버튼 목록을 렌더링한다.
+ * - 설정된 제공자는 실제 OAuth 시작 링크(<a>)로 연결한다.
+ * - showUnconfigured=true일 때는 미설정/로컬 모드 제공자도 '준비 중' 버튼(<button>)으로 노출하고,
+ *   클릭 시 깨진 이동 없이 친절한 안내를 표시한다.
  */
-export function renderSocialProviderButtons(container, section, providers, { nextPath = "./", mode = "login" } = {}) {
+export function renderSocialProviderButtons(
+  container,
+  section,
+  providers,
+  {
+    nextPath = "./",
+    mode = "login",
+    visible = true,
+    showUnconfigured = false,
+    localMode = false,
+    onUnconfiguredClick = null
+  } = {}
+) {
   if (!container || !section) {
     return;
   }
-  const list = Array.isArray(providers) ? providers.filter((item) => item?.id && SOCIAL_PROVIDER_META[item.id]) : [];
   container.replaceChildren();
-  if (!list.length) {
+  if (!visible) {
     section.hidden = true;
     return;
   }
+  const configuredIds = new Set(
+    localMode || !Array.isArray(providers)
+      ? []
+      : providers.map((item) => item?.id).filter((id) => Boolean(id && SOCIAL_PROVIDER_META[id]))
+  );
+  const providerIds = showUnconfigured
+    ? SOCIAL_PROVIDER_ORDER
+    : SOCIAL_PROVIDER_ORDER.filter((id) => configuredIds.has(id));
+  if (!providerIds.length) {
+    section.hidden = true;
+    return;
+  }
+
   const baseUrl = window.NAENGTEOL_API_BASE_URL || "";
-  for (const provider of list) {
-    const meta = SOCIAL_PROVIDER_META[provider.id];
-    const link = document.createElement("a");
-    link.className = `social-auth-btn social-auth-${provider.id}`;
-    link.dataset.socialProvider = provider.id;
-    const query = new URLSearchParams();
-    if (nextPath) {
-      query.set("next", nextPath);
+  for (const id of providerIds) {
+    const meta = SOCIAL_PROVIDER_META[id];
+    const isConfigured = !localMode && configuredIds.has(id);
+    if (isConfigured) {
+      const link = document.createElement("a");
+      link.className = `social-auth-btn social-auth-${id}`;
+      link.dataset.socialProvider = id;
+      link.dataset.socialConfigured = "true";
+      const query = new URLSearchParams();
+      if (nextPath) {
+        query.set("next", nextPath);
+      }
+      if (mode === "link") {
+        query.set("mode", "link");
+      }
+      const startPath = resolveApiUrl(baseUrl, `/api/auth/oauth/${encodeURIComponent(id)}/start`);
+      link.href = `${startPath}?${query.toString()}`;
+      link.innerHTML = `<span class="social-badge" aria-hidden="true">${escapeHtml(meta.badge)}</span><span class="social-btn-label">${escapeHtml(meta.label)}</span>`;
+      container.append(link);
+    } else {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `social-auth-btn social-auth-${id} is-unconfigured`;
+      button.dataset.socialProvider = id;
+      button.dataset.socialConfigured = "false";
+      button.innerHTML = `<span class="social-badge" aria-hidden="true">${escapeHtml(meta.badge)}</span><span class="social-btn-label">${escapeHtml(meta.label)}</span><small class="social-state-tag">준비 중</small>`;
+      button.addEventListener("click", () => {
+        onUnconfiguredClick?.(id, meta);
+      });
+      container.append(button);
     }
-    if (mode === "link") {
-      query.set("mode", "link");
-    }
-    const startPath = resolveApiUrl(baseUrl, `/api/auth/oauth/${encodeURIComponent(provider.id)}/start`);
-    link.href = `${startPath}?${query.toString()}`;
-    link.innerHTML = `<span class="social-badge" aria-hidden="true">${escapeHtml(meta.badge)}</span><span>${escapeHtml(meta.label)}</span>`;
-    container.append(link);
   }
   section.hidden = false;
 }
@@ -116,6 +159,12 @@ function buildModalMarkup() {
         지금은 서버 저장이 꺼져 있어 계정과 기록이 이 브라우저에만 저장됩니다.
       </p>
       <div id="authModalStatus" class="inline-message hidden" role="status" aria-live="polite"></div>
+
+      <div id="authModalSocialSection" class="social-auth-section" hidden>
+        <p class="social-auth-heading">간편로그인으로 빠르게 시작</p>
+        <div id="authModalSocialList" class="social-auth-list"></div>
+        <p class="social-auth-divider"><span>또는 이메일로 계속하기</span></p>
+      </div>
 
       <form id="authModalLoginForm" class="hub-form" novalidate>
         <label for="authModalLoginEmail">이메일</label>
@@ -183,11 +232,6 @@ function buildModalMarkup() {
           <button class="link-like-button" type="button" id="authModalShowLogin">로그인</button>
         </p>
       </form>
-
-      <div id="authModalSocialSection" class="social-auth-section" hidden>
-        <p class="social-auth-divider"><span>또는 간편로그인</span></p>
-        <div id="authModalSocialList" class="social-auth-list"></div>
-      </div>
 
       <div class="auth-modal-footer">
         <button type="button" id="authModalGuestContinue" class="secondary-button auth-modal-guest-btn" hidden>
@@ -285,14 +329,35 @@ export function createAuthModal({
     return cachedProviders;
   }
 
+  function renderModalSocial(providers) {
+    const isForgot = Boolean(forgotForm && !forgotForm.classList.contains("hidden"));
+    const localMode = Boolean(isLocalMode());
+    const currentNext = `${window.location.pathname}${window.location.search}${window.location.hash}` || "/";
+    renderSocialProviderButtons(socialList, socialSection, providers, {
+      nextPath: currentNext,
+      visible: !isForgot,
+      showUnconfigured: true,
+      localMode,
+      onUnconfiguredClick: (_id, meta) => {
+        setStatus(
+          localMode
+            ? `${meta.name} 간편로그인은 서버 저장이 연결된 환경에서만 이용할 수 있어요. 아래 이메일 로그인이나 게스트 둘러보기를 이용해 주세요.`
+            : `${meta.name} 간편로그인 연동 키가 아직 설정되지 않았어요. 아래 이메일 로그인이나 게스트 둘러보기를 이용해 주세요.`,
+          false
+        );
+        const focusInput = !registerForm.classList.contains("hidden") ? registerEmail : loginEmail;
+        focusInput?.focus();
+      }
+    });
+  }
+
   async function syncSocialSection() {
+    renderModalSocial(cachedProviders || []);
     if (isLocalMode()) {
-      renderSocialProviderButtons(socialList, socialSection, []);
       return;
     }
     const providers = await resolveSocialProviders();
-    const currentNext = `${window.location.pathname}${window.location.search}${window.location.hash}` || "/";
-    renderSocialProviderButtons(socialList, socialSection, providers, { nextPath: currentNext });
+    renderModalSocial(providers);
   }
 
   function setStatus(text, isError = false) {
@@ -606,7 +671,6 @@ export function createAuthModal({
     if (keepLoggedInInput) {
       keepLoggedInInput.checked = true;
     }
-    renderSocialProviderButtons(socialList, socialSection, []);
     void syncSocialSection();
 
     if (!isOpen()) {

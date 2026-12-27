@@ -1,8 +1,13 @@
 .git
 .gitignore
+.github
 node_modules
 .env
 .env.*
 !.env.example
+data
+test-results
+artifacts
+tests
 *.log
 Dockerfile

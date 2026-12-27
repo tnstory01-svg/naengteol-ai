@@ -114,7 +114,7 @@ function renderIngredientGroup(label, entries) {
 function renderSources(refs) {
   const links = [...new Set(refs || [])].map((ref) => {
     const source = FOOD_CATALOG_SOURCES[ref];
-    return source ? `<li><a href="${escapeAttr(source.url)}" target="_blank" rel="noreferrer">${escapeHtml(source.label)}</a><span>${escapeHtml(source.scope)}</span></li>` : "";
+    return source ? `<li><a href="${escapeAttr(source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(source.label)}</a><span>${escapeHtml(source.scope)}</span></li>` : "";
   }).filter(Boolean).join("");
   return links ? `<div class="source-block"><strong>근거와 적용 범위</strong><ul>${links}</ul></div>` : "";
 }

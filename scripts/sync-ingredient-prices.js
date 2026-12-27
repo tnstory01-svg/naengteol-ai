@@ -16,6 +16,7 @@
  */
 
 import { createDatabase } from "../lib/db-factory.js";
+import { sanitizeErrorMessage } from "../lib/shared.js";
 import { INGREDIENT_PRICES_SEED, KAMIS_PRICE_SOURCE, parseKamisApiPayload, normalizeKamisPriceRow } from "../lib/public-data/ingredient-prices-seed.js";
 
 /**
@@ -147,7 +148,10 @@ if (isMainModule) {
       console.log(`[sync-ingredient-prices] 완료! (총 ${result.synced}건 동기화됨)`);
       process.exit(0);
     } catch (err) {
-      console.error("[sync-ingredient-prices] 치명적 오류 발생:", err);
+      console.error(
+        "[sync-ingredient-prices] 치명적 오류 발생:",
+        sanitizeErrorMessage(err, [process.env.KAMIS_API_KEY, process.env.KAMIS_CERT_ID, process.env.SUPABASE_SERVICE_ROLE_KEY])
+      );
       process.exit(1);
     }
   })();

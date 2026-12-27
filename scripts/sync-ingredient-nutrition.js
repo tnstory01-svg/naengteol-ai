@@ -13,6 +13,7 @@
  */
 
 import { createDatabase } from "../lib/db-factory.js";
+import { sanitizeErrorMessage } from "../lib/shared.js";
 import { INGREDIENT_NUTRITION_SEED, MFDS_NUTRITION_SOURCE, parseMfdsNutritionPayload, normalizeMfdsNutritionRow } from "../lib/public-data/ingredient-nutrition-seed.js";
 
 /**
@@ -163,7 +164,10 @@ if (isMainModule) {
       console.log(`[sync-ingredient-nutrition] 완료! (총 ${result.synced}건 동기화됨)`);
       process.exit(0);
     } catch (err) {
-      console.error("[sync-ingredient-nutrition] 치명적 오류 발생:", err);
+      console.error(
+        "[sync-ingredient-nutrition] 치명적 오류 발생:",
+        sanitizeErrorMessage(err, [process.env.DATA_GO_KR_API_KEY, process.env.SUPABASE_SERVICE_ROLE_KEY])
+      );
       process.exit(1);
     }
   })();
